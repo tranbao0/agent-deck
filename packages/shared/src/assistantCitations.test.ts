@@ -150,4 +150,30 @@ describe("assistant citation references", () => {
       `${citation.text}${second.text}\n${citation.text}`,
     );
   });
+
+  it("round-trips user-authored citations and attributes them accurately for providers", () => {
+    const userCitation: AssistantCitation = {
+      ...legacyCitation,
+      author: "user",
+    };
+    const href = formatAssistantCitationHref(userCitation);
+    expect(href).toContain("&author=user");
+    expect(parseAssistantCitationHref(href)).toStrictEqual(userCitation);
+
+    const userMarker = serializeAssistantCitation(userCitation);
+    const userOnly = expandAssistantCitationsForProvider(`Redo ${userMarker}`);
+    expect(userOnly).toContain("user's own earlier messages");
+    expect(userOnly).not.toContain("earlier assistant responses");
+    expect(readProviderContext(userOnly)).toStrictEqual([
+      { id: "assistant-quote-1", citation: userCitation },
+    ]);
+
+    const mixed = expandAssistantCitationsForProvider(
+      `Compare ${userMarker} with ${serializeAssistantCitation(legacyCitation)}`,
+    );
+    expect(mixed).toContain('citation.author is "user"');
+    expect(mixed).not.toContain("were selected from earlier assistant responses");
+
+    expect(renderAssistantCitationsAsText(userMarker)).toContain("> User quote:\n");
+  });
 });

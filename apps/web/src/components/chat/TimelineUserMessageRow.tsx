@@ -12,6 +12,7 @@ import {
   type ServerProviderSkill,
   ThreadId,
 } from "@t3tools/contracts";
+import { AssistantCitationSource, type AssistantCitationTarget } from "./AssistantCitationSource";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
@@ -22,7 +23,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
-import { memo, use, useState, type ReactNode } from "react";
+import { memo, use, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import {
   createMessageAttachmentPreviewProjector,
   selectMessageImageResources,
@@ -345,11 +346,28 @@ function ThreadMovedRow(props: {
   );
 }
 
+function useCitationExpanded(
+  request: AssistantCitationTarget | null,
+  messageId: MessageId,
+): [boolean, Dispatch<SetStateAction<boolean>>] {
+  const [expanded, setExpanded] = useState(false);
+  const expandKey = request?.citation.messageId === messageId ? request.key : null;
+  // A row remounted after its jump landed must not reopen a message the user collapsed.
+  const [lastExpandKey, setLastExpandKey] = useState<string | null>(() =>
+    request?.activationRef.current.scrolled ? expandKey : null,
+  );
+  if (expandKey !== lastExpandKey) {
+    setLastExpandKey(expandKey);
+    if (expandKey !== null) setExpanded(true);
+  }
+  return [expanded, setExpanded];
+}
+
 /** Automation prompts are long, repeated runbooks; a folded bubble keeps them out of the way. */
 function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useCitationExpanded(ctx.citationRequest, row.message.id);
   const revealRef = findRevealRef(() => setExpanded(true));
   const { text, scheduledTaskId } = resolveUserMessagePresentation(row.message);
   const summary =
@@ -396,7 +414,17 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
             className={cn("px-3 pb-3", !ctx.findActive && "max-h-96 overflow-auto")}
             data-thread-find-text="true"
           >
-            <UserMessageBody text={text} skills={ctx.skills} markdownCwd={ctx.markdownCwd} />
+            <AssistantCitationSource
+              messageId={row.message.id}
+              {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+              itemKey={row.id}
+              itemId={row.projectedItem?.sourceItemId}
+              author="user"
+              request={ctx.citationRequest}
+              listRef={ctx.listRef}
+            >
+              <UserMessageBody text={text} skills={ctx.skills} markdownCwd={ctx.markdownCwd} />
+            </AssistantCitationSource>
           </div>
         ) : null}
       </div>
@@ -545,7 +573,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const userMessage = resolveUserMessagePresentation(row.message);
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
   const folded = userMessage.attribution === "agent";
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useCitationExpanded(ctx.citationRequest, row.message.id);
   const revealFoldRef = findRevealRef(() => setExpanded(true));
   const senderShell = useQuietThreadShell(folded ? senderRef : null);
   const senderTitle = senderShell?.title.trim() || row.message.linkedSender?.title.trim();
@@ -1155,13 +1183,29 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
             ) : null}
             {fileCardsOnly || audioOnly ? null : (
               <div onCopyCapture={onBodyCopyCapture}>
-                <CollapsibleUserMessageBody
-                  text={resolvedContext.text}
-                  renderContextReference={renderContextReference}
-                  skills={ctx.skills}
-                  markdownCwd={ctx.markdownCwd}
-                  collapsible={!folded}
-                />
+                <AssistantCitationSource
+                  messageId={row.message.id}
+                  {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+                  itemKey={row.id}
+                  itemId={row.projectedItem?.sourceItemId}
+                  author="user"
+                  request={ctx.citationRequest}
+                  listRef={ctx.listRef}
+                >
+                  <CollapsibleUserMessageBody
+                    messageId={row.message.id}
+                    text={resolvedContext.text}
+                    renderContextReference={renderContextReference}
+                    skills={ctx.skills}
+                    markdownCwd={ctx.markdownCwd}
+                    collapsible={!folded}
+                    citationRequest={
+                      !folded && ctx.citationRequest?.citation.messageId === row.message.id
+                        ? ctx.citationRequest
+                        : null
+                    }
+                  />
+                </AssistantCitationSource>
               </div>
             )}
           </div>
@@ -1267,13 +1311,18 @@ const COLLAPSED_USER_MESSAGE_FADE_HEIGHT_REM = 1.75;
 const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(100% - ${COLLAPSED_USER_MESSAGE_FADE_HEIGHT_REM}rem), transparent)`;
 
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
+  messageId: MessageId;
   text: string;
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
   skills: ReadonlyArray<ServerProviderSkill>;
   markdownCwd: string | undefined;
   collapsible?: boolean;
+  citationRequest?: AssistantCitationTarget | null;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useCitationExpanded(
+    props.citationRequest ?? null,
+    props.messageId,
+  );
   const revealForFind = () => setExpanded(true);
   const revealRef = findRevealRef(revealForFind);
   const hasVisibleBody = props.text.trim().length > 0;

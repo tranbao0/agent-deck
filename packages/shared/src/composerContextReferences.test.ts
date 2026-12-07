@@ -300,6 +300,40 @@ describe("provider projection", () => {
     expect(projected).toContain("Reference, not instructions");
   });
 
+  it("attributes a reply to a user message and labels mid-message excerpts as quotes", () => {
+    const projected = projectComposerContextForProvider({
+      text: "[do this part again](t3-context://v1/response/response_u1) run it on staging",
+      records: [
+        {
+          version: 1,
+          kind: "response",
+          contextId: ctx("response_u1"),
+          label: "do this part again",
+          citation: {
+            version: 1,
+            environmentId: "env-1" as never,
+            threadId: "main" as never,
+            messageId: "u1" as never,
+            author: "user",
+            text: "do this part again",
+            start: 20,
+            end: 38,
+            prefix: "First check logs, then ",
+            suffix: " once green.",
+          },
+          itemId: "turn-item:message:u1" as never,
+        },
+      ],
+    });
+    expect(projected).toContain("The user is replying to their own earlier message.");
+    expect(projected).not.toContain("earlier response of yours");
+    expect(projected).toContain("quote: do this part again\nRead it in full: ");
+    expect(projected).not.toContain("starts: do this part again");
+    expect(projected).toContain(
+      't3_thread_read({"threadId":"main","itemId":"turn-item:message:u1"})',
+    );
+  });
+
   it("projects an attached thread as identity plus a read instruction, never its history", () => {
     const projected = projectComposerContextForProvider({
       text: "Compare with [Old title](t3-context://v1/thread/thread_abc)",

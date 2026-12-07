@@ -86,6 +86,8 @@ import {
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import { responseContextRecord } from "~/lib/composerContextRecords";
+import { readResponseSubagents } from "../../state/entities";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -650,9 +652,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     citationHistory._tag !== "failed"
       ? timelineEntries.find(
           (entry) =>
-            (entry.kind === "message" &&
-              entry.message.role === "assistant" &&
-              entry.message.id === citationRequest.citation.messageId) ||
+            (entry.kind === "message" && entry.message.id === citationRequest.citation.messageId) ||
             ((entry.kind === "sent-message" || entry.kind === "proposed-plan") &&
               entry.id === citationRequest.citation.messageId),
         )
@@ -1457,11 +1457,26 @@ const ConversationTimeline = memo(function ConversationTimeline({
             className="relative h-full min-h-0"
             data-assistant-citation-viewport="true"
           >
-            {onCiteAssistantText && citationThreadRef ? (
+            {(onCiteAssistantText || onReplyToResponse) && citationThreadRef ? (
               <AssistantSelectionToolbar
                 viewport={timelineViewportElement}
                 threadRef={citationThreadRef}
-                onCite={onCiteAssistantText}
+                {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
+                {...(onReplyToResponse
+                  ? {
+                      onReply: (citation, itemId) =>
+                        onReplyToResponse(
+                          responseContextRecord({
+                            citation,
+                            itemId,
+                            subagents:
+                              citation.author === "user"
+                                ? []
+                                : readResponseSubagents(citationThreadRef, itemId),
+                          }),
+                        ),
+                    }
+                  : {})}
               />
             ) : null}
             <LegendList<MessagesTimelineRow>

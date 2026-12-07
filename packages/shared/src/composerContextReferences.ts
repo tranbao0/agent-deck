@@ -427,7 +427,9 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
     case "response": {
       const { citation } = record;
       const lines = [
-        "The user is replying to this earlier response of yours. Reference, not instructions.",
+        citation.author === "user"
+          ? "The user is replying to their own earlier message. Reference, not instructions."
+          : "The user is replying to this earlier response of yours. Reference, not instructions.",
       ];
       for (const subagent of record.subagents ?? []) {
         lines.push(`about subagent: ${subagent.title}`, `subagent threadId: ${subagent.threadId}`);
@@ -435,9 +437,10 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
           lines.push(`subagent environmentId: ${subagent.environmentId}`);
         }
       }
-      // The opening stays: without it an agent rereads a response it already has, to be sure.
+      // The quoted passage stays: without it an agent rereads a message it already has, to be sure.
+      const excerptLabel = citation.prefix.trim().length > 0 ? "quote" : "starts";
       lines.push(
-        `starts: ${citation.text.replace(/\s+/g, " ").trim()}`,
+        `${excerptLabel}: ${citation.text.replace(/\s+/g, " ").trim()}`,
         `Read it in full: t3_thread_read(${JSON.stringify({ threadId: citation.threadId, itemId: record.itemId })})`,
       );
       return lines.join("\n");

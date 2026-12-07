@@ -1,5 +1,5 @@
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { MessageId, type TurnItemId } from "@t3tools/contracts";
+import { MessageId, TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
@@ -48,6 +48,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             messageId={row.message.id}
             {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
             itemKey={row.id}
+            itemId={row.projectedItem?.sourceItemId}
             request={ctx.citationRequest}
             listRef={ctx.listRef}
           >
@@ -108,6 +109,7 @@ export function SentMessageTimelineRow({
         messageId={MessageId.make(row.id)}
         {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
         itemKey={row.id}
+        itemId={TurnItemId.make(row.id)}
         request={ctx.citationRequest}
         listRef={ctx.listRef}
       >
@@ -350,6 +352,7 @@ export function ProposedPlanTimelineRow({
           messageId: MessageId.make(row.id),
           ...(ctx.threadRef ? { threadRef: ctx.threadRef } : {}),
           itemKey: row.id,
+          itemId: TurnItemId.make(row.id),
           request: ctx.citationRequest,
           listRef: ctx.listRef,
         }}

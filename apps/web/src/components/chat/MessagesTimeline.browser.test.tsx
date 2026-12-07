@@ -1041,6 +1041,113 @@ describe("MessagesTimeline citations", () => {
     });
   });
 
+  it("moves focus to a cited user message with its projected item id and author", async () => {
+    const citedUser = {
+      ...message("the cited question", { role: "user" }, "cited"),
+      projectedItem: v2Item("user_message", {
+        id: "turn-item:message:cited",
+        messageId: "cited",
+        text: "the cited question",
+      }),
+    };
+    await using _screen = await renderTimeline(
+      [citedUser, message("An answer", { role: "assistant" }, "answer")],
+      {
+        citationRequest: {
+          ...CITATION_REQUEST,
+          citation: {
+            ...CITATION_REQUEST.citation,
+            text: "the cited question",
+            end: 18,
+          },
+        },
+        citationHistory: { _tag: "found" },
+      },
+    );
+    await vi.waitFor(() => {
+      const cited = document.querySelector(
+        "[data-user-message-bubble] [data-citation-highlighted]",
+      );
+      expect(cited?.textContent).toContain("the cited question");
+      expect(cited?.contains(document.activeElement)).toBe(true);
+    });
+    const source = document.querySelector<HTMLElement>('[data-assistant-citation-source="cited"]');
+    expect(source?.dataset.assistantCitationItemId).toBe("turn-item:message:cited");
+    expect(source?.dataset.assistantCitationAuthor).toBe("user");
+  });
+
+  it("lets a folded user message opened by a citation fold back again", async () => {
+    setup();
+    const longUserText = Array.from(
+      { length: 24 },
+      (_, index) => `Line ${index + 1}: the cited passage in a tall message.`,
+    ).join("\n\n");
+    await using screen = await renderTimeline(
+      [
+        message(
+          AGENT_MESSAGE,
+          { createdBy: "agent", senderThreadId: SENDER_THREAD_ID },
+          "cited-agent",
+        ),
+        message(longUserText, { role: "user" }, "cited-long"),
+      ],
+      {
+        citationRequest: {
+          key: "activation-agent",
+          citation: {
+            ...CITATION_REQUEST.citation,
+            messageId: MessageId.make("cited-agent"),
+            text: "drops the index",
+            start: 31,
+            end: 46,
+            prefix: "Review finished The migration ",
+            suffix: " before backfilling it.",
+          },
+        },
+        citationHistory: { _tag: "found" },
+      },
+    );
+    await vi.waitFor(() => {
+      const header = screen.button(/^Agent/);
+      expect(header.getAttribute("aria-expanded")).toBe("true");
+      expect(screen.text()).toContain("drops the index");
+    });
+    await click(screen.button(/^Agent/));
+    await vi.waitFor(() => {
+      expect(screen.button(/^Agent/).getAttribute("aria-expanded")).toBe("false");
+    });
+
+    await using longScreen = await renderTimeline(
+      [message(longUserText, { role: "user" }, "cited-long")],
+      {
+        citationRequest: {
+          key: "activation-long",
+          citation: {
+            ...CITATION_REQUEST.citation,
+            messageId: MessageId.make("cited-long"),
+            text: "Line 20: the cited passage in a tall message.",
+            start: 0,
+            end: 45,
+            prefix: "",
+            suffix: "",
+          },
+        },
+        citationHistory: { _tag: "found" },
+      },
+    );
+    await vi.waitFor(() => {
+      const body = longScreen.container.querySelector("[data-user-message-body]");
+      expect(body?.getAttribute("data-user-message-collapsible")).toBe("true");
+      expect(body?.getAttribute("data-user-message-collapsed")).toBe("false");
+      expect(longScreen.button("Show less")).toBeTruthy();
+    });
+    await click(longScreen.button("Show less"));
+    await vi.waitFor(() => {
+      const body = longScreen.container.querySelector("[data-user-message-body]");
+      expect(body?.getAttribute("data-user-message-collapsed")).toBe("true");
+    });
+  });
+
   function CitationFollowTimeline({
     entries,
     routeThreadKey,

@@ -1,5 +1,11 @@
 import type { LegendListRef } from "@legendapp/list/react";
-import type { AssistantCitation, MessageId, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  AssistantCitation,
+  AssistantCitationAuthor,
+  MessageId,
+  ScopedThreadRef,
+  TurnItemId,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import {
@@ -346,6 +352,8 @@ export function AssistantCitationSource({
   messageId,
   threadRef,
   itemKey,
+  itemId,
+  author,
   request,
   listRef,
   children,
@@ -353,6 +361,8 @@ export function AssistantCitationSource({
   messageId: MessageId;
   threadRef?: ScopedThreadRef;
   itemKey: string;
+  itemId?: TurnItemId | undefined;
+  author?: AssistantCitationAuthor | undefined;
   request: AssistantCitationTarget | null;
   listRef: RefObject<LegendListRef | null>;
   children: ReactNode;
@@ -374,6 +384,8 @@ export function AssistantCitationSource({
       data-assistant-citation-source={messageId}
       data-assistant-citation-environment={threadRef?.environmentId}
       data-assistant-citation-thread={threadRef?.threadId}
+      data-assistant-citation-item-id={itemId}
+      data-assistant-citation-author={author}
     >
       {children}
     </div>

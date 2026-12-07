@@ -24,7 +24,7 @@ export type CitationPhase =
   | { readonly _tag: "failed" };
 
 export interface CitedThreadSnapshot {
-  readonly message: "assistant" | "other" | null;
+  readonly found: boolean;
   readonly hasMoreHistory: boolean;
   readonly loadFailed?: true;
 }
@@ -71,14 +71,7 @@ export async function loadCitedHistory(input: {
     const thread = await input.readThread();
     if (thread === null || input.signal.aborted) return { _tag: "aborted" };
     if (thread.loadFailed) return COULD_NOT_LOAD;
-    if (thread.message === "assistant") return { _tag: "found" };
-    if (thread.message === "other") {
-      return {
-        _tag: "failed",
-        title: msg("The citation does not refer to an assistant response"),
-        description: msg("The selected text is still saved in your citation."),
-      };
-    }
+    if (thread.found) return { _tag: "found" };
     if (!thread.hasMoreHistory) return UNAVAILABLE;
     if (attempts >= MAX_CITATION_PAGES) return COULD_NOT_LOAD;
     const result = await input.loadThrough();
@@ -106,7 +99,13 @@ export function resolveCitationPhase(input: {
   );
   // The history store can hold the message a render before the entries do.
   if (!source) return { _tag: "loading" };
-  if (source.kind === "message" && source.message.role !== "assistant") return { _tag: "failed" };
+  if (
+    source.kind === "message" &&
+    source.message.role !== "assistant" &&
+    source.message.role !== "user"
+  ) {
+    return { _tag: "failed" };
+  }
   const row = input.rows.find(
     (candidate) =>
       (candidate.kind === "message" && candidate.message.id === input.messageId) ||
@@ -135,8 +134,8 @@ function citedThreadSnapshot(input: {
 }): CitedThreadSnapshot | null {
   if (input.history.loading) return null;
   if (input.thread === null) {
-    if (input.status === "deleted") return { message: null, hasMoreHistory: false };
-    return input.error === null ? null : { message: null, hasMoreHistory: false, loadFailed: true };
+    if (input.status === "deleted") return { found: false, hasMoreHistory: false };
+    return input.error === null ? null : { found: false, hasMoreHistory: false, loadFailed: true };
   }
   // Older pages merge into the visible turn items, not the message list.
   const item = input.thread.projection.visibleTurnItems.find(
@@ -150,7 +149,7 @@ function citedThreadSnapshot(input: {
         sentMessageFromToolItem(item) !== undefined),
   )?.item;
   return {
-    message: item === undefined ? null : item.type === "user_message" ? "other" : "assistant",
+    found: item !== undefined,
     // A message the thread lacks can also sit in a gap a jump left.
     hasMoreHistory: input.history.hasMoreHistory || (input.history.gaps?.length ?? 0) > 0,
   };

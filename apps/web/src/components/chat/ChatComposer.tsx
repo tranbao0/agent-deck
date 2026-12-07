@@ -266,7 +266,6 @@ import { toastManager } from "../ui/toast";
 import { m as resolveMessage } from "../../i18n/messages";
 import { BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
-import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
 import { closeOpenPopups } from "../ui/open-popups";
@@ -2915,10 +2914,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           title: replyTo.subagents
             ? gt`Replying to ${{ titles: replyTo.subagents.map((subagent) => subagent.title).join(", ") }}`
             : gt({ context: "banner title; the message being replied to follows" })`Replying to`,
-          description: (
+          children: (
             <button
               type="button"
-              className="cursor-pointer hover:text-foreground"
+              data-composer-reply-quote=""
+              className="mb-1 line-clamp-3 w-full cursor-pointer rounded-xs border-l-2 border-primary/70 pl-2.5 text-left text-xs leading-relaxed text-foreground/85 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               onClick={() => {
                 const { citation } = replyTo;
                 const source = readThreadShell(
@@ -2927,7 +2927,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 void navigate(assistantCitationNavigation(citation, source));
               }}
             >
-              {assistantCitationLabel(replyTo.citation)}
+              {replyTo.citation.text.replace(/\s+/g, " ").trim()}
             </button>
           ),
           dismissLabel: gt`Cancel reply`,

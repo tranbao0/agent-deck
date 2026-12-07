@@ -29,21 +29,17 @@ function scriptedHistory(snapshots: ReadonlyArray<CitedThreadSnapshot | null>) {
   };
 }
 
-const notLoaded = { message: null, hasMoreHistory: true } satisfies CitedThreadSnapshot;
+const notLoaded = { found: false, hasMoreHistory: true } satisfies CitedThreadSnapshot;
 
 describe("loadCitedHistory", () => {
   it("pages history toward a response outside the loaded window", async () => {
-    const history = scriptedHistory([
-      notLoaded,
-      notLoaded,
-      { message: "assistant", hasMoreHistory: true },
-    ]);
+    const history = scriptedHistory([notLoaded, notLoaded, { found: true, hasMoreHistory: true }]);
     await expect(history.run()).resolves.toEqual({ _tag: "found" });
     expect(history.loads).toBe(2);
   });
 
   it("reports an unavailable response once the thread has no more history", async () => {
-    const history = scriptedHistory([notLoaded, { message: null, hasMoreHistory: false }]);
+    const history = scriptedHistory([notLoaded, { found: false, hasMoreHistory: false }]);
     await expect(history.run()).resolves.toMatchObject({
       _tag: "failed",
       title: "The cited response is unavailable",
@@ -94,6 +90,22 @@ describe("resolveCitationPhase", () => {
     expect(phase({ entries: [entry], rows: [row] })).toEqual({
       _tag: "ready",
       rowId: "cited-row",
+    });
+  });
+
+  it("is ready when the citation refers to a user message", () => {
+    const userEntry: TimelineEntry = {
+      ...entry,
+      message: { ...entry.message, role: "user", text: "Question" },
+    };
+    const userRow = {
+      kind: "message",
+      id: "cited-user-row",
+      message: userEntry.message,
+    } as MessagesTimelineRow;
+    expect(phase({ entries: [userEntry], rows: [userRow] })).toEqual({
+      _tag: "ready",
+      rowId: "cited-user-row",
     });
   });
 });

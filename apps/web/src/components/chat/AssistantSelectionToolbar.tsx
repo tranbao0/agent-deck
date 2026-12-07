@@ -1,11 +1,12 @@
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   MessageId,
+  TurnItemId,
   type AssistantCitation,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { QuoteIcon } from "lucide-react";
+import { QuoteIcon, ReplyIcon } from "lucide-react";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -25,17 +26,20 @@ export function AssistantSelectionToolbar({
   viewport,
   threadRef,
   onCite,
+  onReply,
 }: {
   viewport: HTMLElement | null;
   threadRef: ScopedThreadRef;
-  onCite: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
+  onCite?: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
+  onReply?: (citation: AssistantCitation, itemId: TurnItemId) => boolean;
 }) {
   const [selection, setSelection] = useState<{
     citation: AssistantCitation;
+    itemId: TurnItemId | null;
     position: SelectionActionPoint;
     sourceAnchor: AssistantCitationSourceAnchor;
   } | null>(null);
-  const toolbarRef = useRef<HTMLButtonElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
   const backgroundThread = use(BackgroundThreadContext);
   const gt = useGT();
@@ -123,12 +127,18 @@ export function AssistantSelectionToolbar({
             pointer.y >= line.top - 8 &&
             pointer.y <= line.bottom + 8,
         );
+      const rawItemId = captured.source.dataset.assistantCitationItemId;
+      const itemId = rawItemId ? TurnItemId.make(rawItemId) : null;
+      const author =
+        captured.source.dataset.assistantCitationAuthor === "user" ? ("user" as const) : undefined;
       setSelection({
         sourceAnchor: { source: captured.source, range: captured.range, viewport },
+        itemId,
         citation: {
           version: 1,
           ...threadRef,
           messageId: MessageId.make(messageId),
+          ...(author ? { author } : {}),
           ...captured.selector,
         },
         position: resolveSelectionActionPosition({
@@ -163,10 +173,11 @@ export function AssistantSelectionToolbar({
       ) {
         return;
       }
-      if (toolbar.disabled) return;
+      const firstButton = toolbar.querySelector<HTMLButtonElement>("button:not(:disabled)");
+      if (!firstButton) return;
       event.preventDefault();
       event.stopPropagation();
-      toolbar.focus({ preventScroll: true });
+      firstButton.focus({ preventScroll: true });
     };
     // Tab belongs to the foreground chat; a background timeline only follows its selection.
     if (!backgroundThread) document.addEventListener("keydown", focusActions, true);
@@ -179,30 +190,34 @@ export function AssistantSelectionToolbar({
     };
   }, [backgroundThread, threadRef, viewport]);
 
-  if (!selection) return null;
+  const canReply = Boolean(onReply && selection?.itemId !== null);
+  if (!selection || (!canReply && !onCite)) return null;
   const tooLong = selection.citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const dismiss = () => {
     actionsRef.current?.cancel();
     setSelection(null);
   };
+  const reply = () => {
+    if (tooLong || !onReply || !selection.itemId || !onReply(selection.citation, selection.itemId))
+      return false;
+    window.getSelection()?.removeAllRanges();
+    dismiss();
+    return true;
+  };
   const cite = () => {
-    if (tooLong || !onCite(selection.citation, selection.sourceAnchor)) return false;
+    if (tooLong || !onCite || !onCite(selection.citation, selection.sourceAnchor)) return false;
     window.getSelection()?.removeAllRanges();
     dismiss();
     return true;
   };
   return createPortal(
-    <Button
+    <div
       ref={toolbarRef}
-      type="button"
-      size="xs"
-      variant="glass"
-      disabled={tooLong}
-      aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`}
-      className="fixed z-50 max-w-[calc(100vw-1rem)]"
+      role="toolbar"
+      aria-label={gt`Selection actions`}
+      className="surface-glass fixed z-50 inline-flex max-w-[calc(100vw-1rem)] items-center gap-0.5 rounded-full border border-border/80 p-0.5 shadow-lg"
       style={{ left: selection.position.x, top: selection.position.y }}
       onPointerDown={(event) => event.preventDefault()}
-      onClick={cite}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Escape" && !event.nativeEvent.isComposing) {
@@ -211,11 +226,51 @@ export function AssistantSelectionToolbar({
         }
       }}
     >
-      <QuoteIcon aria-hidden="true" className="size-3.5" />
-      {tooLong
-        ? gt`Shorten selection`
-        : gt({ context: "verb, button that quotes the selected text" })`Cite`}
-    </Button>,
+      {tooLong ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          disabled
+          aria-label={gt`Selection is too long to cite`}
+        >
+          <QuoteIcon aria-hidden="true" className="size-3.5" />
+          {gt`Shorten selection`}
+        </Button>
+      ) : (
+        <>
+          {canReply ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              data-selection-reply-button=""
+              aria-label={gt`Reply to selection`}
+              onClick={reply}
+            >
+              <ReplyIcon aria-hidden="true" className="size-3.5" />
+              {gt({ context: "verb, button that replies to the selected text" })`Reply`}
+            </Button>
+          ) : null}
+          {canReply && onCite ? (
+            <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border/80" />
+          ) : null}
+          {onCite ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              data-selection-cite-button=""
+              aria-label={gt`Cite selection in composer`}
+              onClick={cite}
+            >
+              <QuoteIcon aria-hidden="true" className="size-3.5" />
+              {gt({ context: "verb, button that quotes the selected text" })`Cite`}
+            </Button>
+          ) : null}
+        </>
+      )}
+    </div>,
     document.body,
   );
 }
