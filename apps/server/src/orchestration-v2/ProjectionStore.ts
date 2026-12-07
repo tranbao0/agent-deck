@@ -3,6 +3,10 @@ import { applyOrchestrationV2ThreadVisit, pendingGuestMessageCount } from "@t3to
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
+import {
+  latestVisibleMessageFromProjection,
+  parseLatestVisibleMessageJson,
+} from "./latestVisibleMessageSummary.ts";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
@@ -38,11 +42,13 @@ import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2ContextTransfer,
   OrchestrationV2DomainEvent,
+  OrchestrationV2LatestVisibleMessageSummary,
   OrchestrationV2OlderSettledCount,
   OrchestrationV2OlderSettledCursor,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurn,
+  OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
@@ -51,6 +57,7 @@ import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
+  ThreadTokenUsageSnapshot,
   GuestShareId,
   ProviderThreadId,
   ProviderTurnId,
@@ -71,6 +78,7 @@ import {
   OrchestrationV2ProviderSessionJson as OrchestrationV2ProviderSessionJsonSchema,
   OrchestrationV2ProviderThreadJson as OrchestrationV2ProviderThreadJsonSchema,
   OrchestrationV2ProviderTurnJson as OrchestrationV2ProviderTurnJsonSchema,
+  OrchestrationV2ProviderTurnTokenUsage as OrchestrationV2ProviderTurnTokenUsageSchema,
   OrchestrationV2RunAttemptJson as OrchestrationV2RunAttemptJsonSchema,
   OrchestrationV2RunJson as OrchestrationV2RunJsonSchema,
   OrchestrationV2RuntimeRequestJson as OrchestrationV2RuntimeRequestJsonSchema,
@@ -250,6 +258,8 @@ export type ProjectionSettlementCandidate = Pick<
   | "latestRunStartedAt"
   | "latestRunCompletedAt"
   | "latestUserMessageAt"
+  | "latestUserAuthoredMessageAt"
+  | "needsReply"
   | "status"
   | "activityRunStartedAt"
   | "activityRunStatus"
@@ -257,7 +267,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "pendingBackgroundTasks"
   | "pendingGuestMessageCount"
 > &
-  Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt"> & {
+  Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt" | "markedUnreadAt"> & {
     /** Latest user or MCP agent message; automatic server and provider wakes are excluded. */
     readonly latestResumingMessageAt: DateTime.Utc | null;
   };
@@ -1141,6 +1151,8 @@ export function applyToProjection(
       };
     case "thread.visited":
     case "thread.marked-unread":
+    case "thread.needs-reply-flagged":
+    case "thread.needs-reply-dismissed":
       return {
         ...projection,
         thread: event.payload,
@@ -1342,6 +1354,8 @@ type ShellThreadRow = {
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
+  readonly latest_visible_message_json: string | null;
+  readonly active_provider_turn_token_usage_json: string | null;
   readonly has_actionable_proposed_plan: number;
 };
 
@@ -1367,6 +1381,7 @@ type SettlementThreadRow = Pick<
   | "latest_run_started_at"
   | "latest_run_completed_at"
   | "latest_user_message_at"
+  | "latest_user_authored_message_at"
 > & {
   readonly latest_resuming_message_at: string | null;
 };
@@ -1529,6 +1544,9 @@ const decodeProviderThreadPayload = Schema.decodeUnknownEffect(
 );
 const decodeProviderTurnPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ProviderTurnJsonSchema),
+);
+const decodeProviderTurnTokenUsageJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2ProviderTurnTokenUsageSchema),
 );
 const decodeRuntimeRequestPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2RuntimeRequestJsonSchema),
@@ -2079,9 +2097,7 @@ export function threadShellFromProjection(
     ),
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
-    // Thread detail owns message bodies. Keeping them out of shell rows makes
-    // initial hydration and streaming updates independent of transcript size.
-    latestVisibleMessage: null,
+    latestVisibleMessage: latestVisibleMessageFromProjection(projection),
     latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
     latestUserAuthoredMessageAt,
     hasActionableProposedPlan: projection.plans.some(
@@ -2096,6 +2112,7 @@ export function threadShellFromProjection(
       projection.providerThreads,
       projection.thread.activeProviderThreadId,
     ),
+    contextUsage: activeProviderContextUsageForShell(projection),
     itemCount: activeLocalTurnItems(projection).length,
     visibleItemCount: projection.visibleTurnItems.length,
     createdAt: projection.thread.createdAt,
@@ -2107,6 +2124,9 @@ export function threadShellFromProjection(
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
+    ...(projection.thread.needsReply === undefined
+      ? {}
+      : { needsReply: projection.thread.needsReply }),
 
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: projection.thread.pinOrderKey ?? null,
@@ -2149,6 +2169,42 @@ function activeProviderGoalForShell(
   activeProviderThreadId: OrchestrationV2ThreadProjection["thread"]["activeProviderThreadId"],
 ): OrchestrationV2ThreadShell["goal"] {
   return providerThreads.find((thread) => thread.id === activeProviderThreadId)?.goal ?? null;
+}
+
+function tokenUsageSnapshotFromProviderTurn(
+  u: OrchestrationV2ProviderTurnTokenUsage,
+): ThreadTokenUsageSnapshot {
+  const out: Record<string, number> = { usedTokens: Math.max(0, u.usedTokens) };
+  if (u.maxTokens != null && u.maxTokens > 0) out.maxTokens = u.maxTokens;
+  for (const k of [
+    "inputTokens",
+    "cachedInputTokens",
+    "outputTokens",
+    "reasoningOutputTokens",
+    "autoCompactThreshold",
+  ] as const) {
+    if (u[k] !== undefined) out[k] = u[k];
+  }
+  return out as unknown as ThreadTokenUsageSnapshot;
+}
+
+function activeProviderContextUsageForShell(
+  p: Pick<OrchestrationV2ThreadProjection, "thread" | "providerThreads" | "providerTurns">,
+): OrchestrationV2ThreadShell["contextUsage"] {
+  const activeId = p.thread.activeProviderThreadId;
+  if (activeId === null) return null;
+  const active = p.providerThreads.find((t) => t.id === activeId);
+  if (active?.contextUsage != null) return active.contextUsage;
+  let latest: OrchestrationV2ProviderTurnTokenUsage | null = null;
+  let latestOrdinal = -Infinity;
+  for (const t of p.providerTurns) {
+    if (t.providerThreadId !== activeId || !t.tokenUsage) continue;
+    if (!latest || t.ordinal > latestOrdinal) {
+      latest = t.tokenUsage;
+      latestOrdinal = t.ordinal;
+    }
+  }
+  return latest ? tokenUsageSnapshotFromProviderTurn(latest) : null;
 }
 
 function isSilentRunForShell(
@@ -2217,12 +2273,14 @@ type ShellThreadState = {
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  readonly latestVisibleMessage: OrchestrationV2LatestVisibleMessageSummary | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
   readonly goal: OrchestrationV2ThreadShell["goal"];
+  readonly contextUsage: OrchestrationV2ThreadShell["contextUsage"];
   readonly itemCount: number;
   readonly runlessItemCount: number;
   readonly updatedAt: OrchestrationV2ThreadProjection["updatedAt"];
@@ -2398,13 +2456,14 @@ function shellFromState(input: {
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
-    latestVisibleMessage: null,
+    latestVisibleMessage: input.state.latestVisibleMessage,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
     providerInstanceHistory: input.state.providerInstanceHistory,
     goal: input.state.goal,
+    contextUsage: input.state.contextUsage,
     itemCount: input.state.itemCount,
     visibleItemCount: input.visibleItemCount,
     createdAt: input.state.thread.createdAt,
@@ -2416,6 +2475,9 @@ function shellFromState(input: {
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
+    ...(input.state.thread.needsReply === undefined
+      ? {}
+      : { needsReply: input.state.thread.needsReply }),
 
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: input.state.thread.pinOrderKey ?? null,
@@ -2634,6 +2696,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "thread.tool-overrides-updated":
             case "thread.visited":
             case "thread.marked-unread":
+            case "thread.needs-reply-flagged":
+            case "thread.needs-reply-dismissed":
             case "thread.metadata-updated":
             case "thread.pull-request-synced":
             case "thread.issue-synced":
@@ -3530,6 +3594,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             event.type !== "thread.visited" &&
             event.type !== "thread.visit-recorded" &&
             event.type !== "thread.marked-unread" &&
+            event.type !== "thread.needs-reply-flagged" &&
+            event.type !== "thread.needs-reply-dismissed" &&
             event.type !== "thread.metadata-updated" &&
             event.type !== "thread.pull-request-synced" &&
             event.type !== "thread.issue-synced" &&
@@ -9222,6 +9288,41 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
               ) AS latest_user_authored_message_at,
+              (
+                SELECT json_object(
+                  'id', message.message_id,
+                  'role', message.role,
+                  'updatedAt', message.updated_at,
+                  'head', substr(COALESCE(json_extract(message.payload_json, '$.text'), ''), 1, 180),
+                  'tail', substr(COALESCE(json_extract(message.payload_json, '$.text'), ''), -180),
+                  'len', length(COALESCE(json_extract(message.payload_json, '$.text'), ''))
+                )
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id
+                  AND message.role IN ('user', 'assistant')
+                  AND length(trim(COALESCE(json_extract(message.payload_json, '$.text'), ''))) > 0
+                  AND NOT ${isIdleCompactionMessage("message")}
+                  AND (
+                    message.run_id IS NULL
+                    OR NOT EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_runs r
+                      WHERE r.thread_id = message.thread_id
+                        AND r.run_id = message.run_id
+                        AND r.status = 'rolled_back'
+                    )
+                  )
+                ORDER BY message.updated_at DESC, message.message_id DESC
+                LIMIT 1
+              ) AS latest_visible_message_json,
+              (
+                SELECT json_extract(turn.payload_json, '$.tokenUsage')
+                FROM orchestration_v2_projection_provider_turns turn
+                WHERE turn.provider_thread_id = t.active_provider_thread_id
+                  AND json_extract(turn.payload_json, '$.tokenUsage') IS NOT NULL
+                ORDER BY turn.ordinal DESC
+                LIMIT 1
+              ) AS active_provider_turn_token_usage_json,
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_plans plan
@@ -9558,6 +9659,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
                 WHERE message.thread_id = t.thread_id AND message.role = 'user'
+                  AND json_extract(message.payload_json, '$.createdBy') = 'user'
+                  AND NOT ${isIdleCompactionMessage("message")}
+                ORDER BY message.updated_at DESC, message.message_id DESC
+                LIMIT 1
+              ) AS latest_user_authored_message_at,
+              (
+                SELECT message.updated_at
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id AND message.role = 'user'
                   AND NOT ${isIdleCompactionMessage("message")}
                   AND (
                     json_extract(message.payload_json, '$.createdBy') = 'user'
@@ -9690,6 +9800,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     row.latest_user_message_at === null
                       ? null
                       : DateTime.makeUnsafe(row.latest_user_message_at),
+                  latestUserAuthoredMessageAt:
+                    row.latest_user_authored_message_at === null
+                      ? null
+                      : DateTime.makeUnsafe(row.latest_user_authored_message_at),
                   latestResumingMessageAt:
                     row.latest_resuming_message_at === null
                       ? null
@@ -9969,6 +10083,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             pullRequests: thread.pullRequests,
           }),
         ];
+        const threadProviderThreads = providerThreadsByThreadId.get(thread.id) ?? [];
+        const activeId = thread.activeProviderThreadId;
+        const activePt = activeId ? threadProviderThreads.find((c) => c.id === activeId) : null;
+        const contextUsage =
+          activePt?.contextUsage ??
+          (activeId && row.active_provider_turn_token_usage_json
+            ? yield* decodeProviderTurnTokenUsageJson(
+                row.active_provider_turn_token_usage_json,
+              ).pipe(
+                Effect.map(tokenUsageSnapshotFromProviderTurn),
+                Effect.orElseSucceed(() => null),
+              )
+            : null);
         return {
           thread,
           latestRunId,
@@ -10002,6 +10129,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.last_error,
           ),
           pendingRuntimeRequest,
+          latestVisibleMessage: parseLatestVisibleMessageJson(row.latest_visible_message_json),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null
@@ -10011,12 +10139,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           pendingBackgroundTasks,
           providerInstanceHistory: providerInstanceHistoryForShell({
             threadId: thread.id,
-            providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],
+            providerThreads: threadProviderThreads,
           }),
-          goal: activeProviderGoalForShell(
-            providerThreadsByThreadId.get(thread.id) ?? [],
-            thread.activeProviderThreadId,
-          ),
+          goal: activeProviderGoalForShell(threadProviderThreads, thread.activeProviderThreadId),
+          contextUsage,
           itemCount: shellItemCountsByThreadId.get(thread.id)?.itemCount ?? 0,
           runlessItemCount: shellItemCountsByThreadId.get(thread.id)?.runlessItemCount ?? 0,
           updatedAt: thread.updatedAt,

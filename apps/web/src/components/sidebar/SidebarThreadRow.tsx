@@ -10,6 +10,7 @@ import { requestCustomSnooze } from "../CustomSnoozeDialog";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
+import { isDismissibleNeedsReplyThread } from "../../dashboard/needsReplyBanner";
 import { useDraggable } from "@dnd-kit/core";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -898,19 +899,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
   const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
+  const isNeedsReply = isDismissibleNeedsReplyThread(thread);
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke =
     wokeAtDate !== null &&
     (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
     thread.settledOverride !== "settled";
-  const shouldRecede = shouldRecedeThreadListRow({
-    status,
-    isUnread,
-    isWoke,
-    isActive: props.isActive,
-    isSelected,
-  });
+  const shouldRecede =
+    !isNeedsReply &&
+    shouldRecedeThreadListRow({
+      status,
+      isUnread,
+      isWoke,
+      isActive: props.isActive,
+      isSelected,
+    });
   const runStatus =
     status === "preparing" || status === "working"
       ? {
@@ -959,19 +963,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       icon: "failed" as const,
                       className: "text-error-foreground",
                     }
-                  : isWoke
+                  : isNeedsReply
                     ? {
-                        label: gt({ context: "thread status: woke from snooze" })`Woke`,
-                        icon: "woke" as const,
+                        label: gt({ context: "thread status" })`Needs reply`,
+                        icon: "input" as const,
                         className: "text-warning-foreground",
                       }
-                    : isUnread
+                    : isWoke
                       ? {
-                          label: gt({ context: "thread status" })`Done`,
-                          icon: "done" as const,
-                          className: "text-success-foreground",
+                          label: gt({ context: "thread status: woke from snooze" })`Woke`,
+                          icon: "woke" as const,
+                          className: "text-warning-foreground",
                         }
-                      : null;
+                      : isUnread
+                        ? {
+                            label: gt({ context: "thread status" })`Done`,
+                            icon: "done" as const,
+                            className: "text-success-foreground",
+                          }
+                        : null;
   const topStatus =
     status === "connecting" || status === "reconnecting" || status === "offline"
       ? {

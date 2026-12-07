@@ -222,6 +222,18 @@ function useThreadActionExecutor(
   return executeAction;
 }
 
+function confirmPinnedThreadSettle(thread: EnvironmentThreadShell): Promise<boolean> {
+  return new Promise((resolve) => {
+    Dialog.confirm({
+      title: m(msg`Settle pinned thread "${{ title: thread.title }}"?`),
+      message: m(msg("Settling also unpins this thread.")),
+      confirmText: m(msg({ context: "verb, confirms settling a pinned thread" })`Settle`),
+      onConfirm: () => resolve(true),
+      onCancel: () => resolve(false),
+    });
+  });
+}
+
 // Hookless use* functions skip compilation, leaving their returned handlers unstable.
 function confirmThreadDeletion(
   executeAction: (action: ThreadListAction, thread: EnvironmentThreadShell) => Promise<boolean>,
@@ -364,6 +376,25 @@ export function useThreadListActions(): {
       },
     });
   const settleThread = async (thread: EnvironmentThreadShell) => {
+    if (thread.pinnedAt != null) {
+      if (!checkThreadOperationPermission(thread, actionFailureTitle("settle"), true)) {
+        return false;
+      }
+      if (!environmentConfigLoaded(thread.environmentId)) {
+        Dialog.alert(
+          actionFailureTitle("settle"),
+          m(
+            msg(
+              "This environment's server does not support settling yet. Update the server to use Settle.",
+            ),
+          ),
+        );
+        return false;
+      }
+      if (!(await confirmPinnedThreadSettle(thread))) {
+        return false;
+      }
+    }
     const key = scopedThreadKey(thread.environmentId, thread.id);
     const plan = ThreadUndo.planThreadUndo("settle", thread);
     let claim: ReturnType<typeof ThreadUndo.begin> | undefined;

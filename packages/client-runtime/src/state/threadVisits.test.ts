@@ -5,7 +5,11 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import type { VisitThreadInput } from "../operations/commands.ts";
-import { createThreadVisitTracker, VISIT_DISPATCH_THROTTLE_MS } from "./threadVisits.ts";
+import {
+  createThreadVisitTracker,
+  type StickyUnreadWatermarkStore,
+  VISIT_DISPATCH_THROTTLE_MS,
+} from "./threadVisits.ts";
 
 const environmentId = EnvironmentId.make("env-visits");
 
@@ -24,7 +28,11 @@ function at(seconds: number) {
 }
 
 // claimThreadOpen dedupes per thread in module state, so each test opens its own thread.
-function setup(threadName: string, initial: Omit<Shell, "environmentId" | "id"> | null) {
+function setup(
+  threadName: string,
+  initial: Omit<Shell, "environmentId" | "id"> | null,
+  stickyUnreadWatermark?: StickyUnreadWatermarkStore,
+) {
   vi.useFakeTimers({ now: Date.UTC(2026, 0, 1) });
   const threadId = ThreadId.make(threadName);
   const ref = { environmentId, threadId };
@@ -55,6 +63,7 @@ function setup(threadName: string, initial: Omit<Shell, "environmentId" | "id"> 
         }),
     },
     markLocalVisit: (_ref, visitedAt) => localVisits.push(visitedAt),
+    ...(stickyUnreadWatermark ? { stickyUnreadWatermark } : {}),
   });
   const registry = AtomRegistry.make();
   return {
@@ -187,4 +196,141 @@ it("retries rejected opens only once per connection generation", async () => {
   t.update({ updatedAt: at(20), latestRun: { completedAt: at(20) } });
   await vi.advanceTimersByTimeAsync(3 * VISIT_DISPATCH_THROTTLE_MS);
   expect(t.attempts).toHaveLength(2);
+});
+
+function createRestoreScopedStickyStore(): StickyUnreadWatermarkStore & {
+  readonly entries: Map<string, string>;
+  armRestore: (threadName: string | null) => void;
+} {
+  const entries = new Map<string, string>();
+  const keyOf = (ref: { readonly environmentId: string; readonly threadId: string }) =>
+    `${ref.environmentId}:${ref.threadId}`;
+  let pendingRestoreKey: string | null = null;
+  return {
+    entries,
+    armRestore: (threadName) => {
+      pendingRestoreKey = threadName === null ? null : `${environmentId}:${threadName}`;
+    },
+    read: (ref) => {
+      const key = keyOf(ref);
+      const armed = pendingRestoreKey;
+      pendingRestoreKey = null;
+      if (armed !== key) return null;
+      return entries.get(key) ?? null;
+    },
+    write: (ref, visitedAt) => {
+      entries.set(keyOf(ref), visitedAt);
+    },
+    clear: (ref) => {
+      const key = keyOf(ref);
+      if (pendingRestoreKey === key) pendingRestoreKey = null;
+      entries.delete(key);
+    },
+    onUnmount: (ref) => {
+      const key = keyOf(ref);
+      if (pendingRestoreKey === key) pendingRestoreKey = null;
+      entries.delete(key);
+    },
+  };
+}
+
+it("preserves an explicit mark-unread across reloads until new activity arrives", () => {
+  const stickyStore = createRestoreScopedStickyStore();
+  const threadName = "thread-reload-mark-unread";
+  const rewoundAt = "2026-01-01T00:00:19.999Z";
+
+  using firstLoad = setup(
+    threadName,
+    {
+      updatedAt: at(20),
+      lastVisitedAt: at(0),
+      latestRun: { completedAt: at(20) },
+    },
+    stickyStore,
+  );
+  firstLoad.mount();
+  expect(firstLoad.visits).toEqual([
+    { threadId: firstLoad.ref.threadId, visitedAt: at(20), opened: true },
+  ]);
+  firstLoad.update({ lastVisitedAt: at(20) });
+  // Mark unread rewinds lastVisitedAt while the thread stays open.
+  firstLoad.update({ lastVisitedAt: rewoundAt });
+  expect(stickyStore.entries.get(`${environmentId}:${threadName}`)).toBe(at(20));
+
+  // Page reload mounts a fresh tracker after the open dedupe window so claimThreadOpen returns true.
+  using reload1 = setup(
+    threadName,
+    {
+      updatedAt: at(20),
+      lastVisitedAt: rewoundAt,
+      latestRun: { completedAt: at(20) },
+    },
+    stickyStore,
+  );
+  vi.setSystemTime(Date.UTC(2026, 0, 1, 0, 10, 0));
+  stickyStore.armRestore(threadName);
+  reload1.mount();
+  // A follow-up shell tick with no newer activity must still suppress any pending open visit.
+  reload1.update({ lastVisitedAt: rewoundAt });
+  expect(reload1.visits).toEqual([]);
+
+  // A second consecutive reload still keeps the unread mark intact.
+  using reload2 = setup(
+    threadName,
+    {
+      updatedAt: at(20),
+      lastVisitedAt: rewoundAt,
+      latestRun: { completedAt: at(20) },
+    },
+    stickyStore,
+  );
+  vi.setSystemTime(Date.UTC(2026, 0, 1, 0, 20, 0));
+  stickyStore.armRestore(threadName);
+  reload2.mount();
+  reload2.update({ lastVisitedAt: rewoundAt });
+  expect(reload2.visits).toEqual([]);
+
+  // New activity clears the sticky watermark and resumes normal visit tracking.
+  reload2.update({ updatedAt: at(30), latestRun: { completedAt: at(30) } });
+  expect(reload2.visits).toEqual([{ threadId: reload2.ref.threadId, visitedAt: at(30) }]);
+  expect(stickyStore.entries.size).toBe(0);
+});
+
+it("clears the sticky mark-unread on SPA navigation so reopening marks the thread read", () => {
+  const stickyStore = createRestoreScopedStickyStore();
+  const threadName = "thread-spa-nav-mark-unread";
+  const rewoundAt = "2026-01-01T00:00:19.999Z";
+
+  using first = setup(
+    threadName,
+    {
+      updatedAt: at(20),
+      lastVisitedAt: at(20),
+      latestRun: { completedAt: at(20) },
+    },
+    stickyStore,
+  );
+  const unmount = first.mount();
+  first.update({ lastVisitedAt: rewoundAt });
+  expect(stickyStore.entries.get(`${environmentId}:${threadName}`)).toBe(at(20));
+
+  // Navigating away unmounts the tracker and clears the sticky watermark.
+  unmount();
+  vi.advanceTimersByTime(0);
+  expect(stickyStore.entries.size).toBe(0);
+
+  using reopened = setup(
+    threadName,
+    {
+      updatedAt: at(20),
+      lastVisitedAt: rewoundAt,
+      latestRun: { completedAt: at(20) },
+    },
+    stickyStore,
+  );
+  vi.setSystemTime(Date.UTC(2026, 0, 1, 0, 10, 0));
+  reopened.mount();
+  expect(reopened.visits).toEqual([
+    { threadId: reopened.ref.threadId, visitedAt: at(20), opened: true },
+  ]);
 });

@@ -21,10 +21,15 @@ import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react";
+import { msg, part, plural } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
+import {
+  getDashboardPreviewThreadId,
+  getWorkspaceHomeMode,
+  setDashboardPreviewThreadId,
+} from "../dashboard/dashboardPreferences";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -59,6 +64,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import { recordStickyUnreadIfMounted } from "../lib/stickyUnreadWatermarks";
 import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
@@ -191,6 +197,39 @@ export class ThreadActiveReorderUnsupportedError extends Schema.TaggedError<Thre
   }
 }
 
+export async function confirmPinnedThreadsSettle(pinnedTitles: ReadonlyArray<string | null>) {
+  if (pinnedTitles.length === 0) {
+    return AsyncResult.success(true);
+  }
+  const localApi = readLocalApi();
+  if (!localApi) {
+    return AsyncResult.success(true);
+  }
+  const count = pinnedTitles.length;
+  const firstTitle = pinnedTitles[0] ?? null;
+  const message =
+    count === 1
+      ? [
+          firstTitle === null
+            ? m(msg("Settle this pinned thread?"))
+            : m(msg`Settle pinned thread "${{ title: firstTitle }}"?`),
+          m(msg("Settling also unpins this thread.")),
+        ].join("\n")
+      : [
+          m(
+            msg`${plural(
+              { count },
+              {
+                one: part`Settle ${{ count }} pinned thread?`,
+                other: part`Settle ${{ count }} pinned threads?`,
+              },
+            )}`,
+          ),
+          m(msg("Settling also unpins these threads.")),
+        ].join("\n");
+  return settlePromise(() => localApi.dialogs.confirm(message));
+}
+
 async function requestThreadUnpinConfirmation(input: {
   enabled: boolean;
   title: string | null;
@@ -233,6 +272,8 @@ function useMarkThreadUnread() {
   });
   const markThreadUnreadLocal = useUiStateStore((state) => state.markThreadUnread);
   return (target: ScopedThreadRef) => {
+    const thread = readThreadShell(target);
+    recordStickyUnreadIfMounted(target, thread?.updatedAt ?? null);
     if (readEnvironmentServerConfigLoaded(target.environmentId)) {
       void markThreadUnreadMutation({
         environmentId: target.environmentId,
@@ -240,7 +281,6 @@ function useMarkThreadUnread() {
       });
       return;
     }
-    const thread = readThreadShell(target);
     markThreadUnreadLocal(scopedThreadKey(target), thread?.latestRun?.completedAt);
   };
 }
@@ -347,6 +387,28 @@ export function useThreadActions() {
     threadTriagePermitted,
   );
   const markThreadUnread = useMarkThreadUnread();
+  const flagNeedsReplyMutation = useOrchestrationCommand(threadEnvironment.flagNeedsReply, {
+    reportFailure: false,
+  });
+  const dismissNeedsReplyMutation = useOrchestrationCommand(threadEnvironment.dismissNeedsReply, {
+    reportFailure: false,
+  });
+  const flagThreadNeedsReply = (target: ScopedThreadRef, note?: string | null) =>
+    flagNeedsReplyMutation({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, source: "user", ...(note === undefined ? {} : { note }) },
+    });
+  const dismissThreadNeedsReply = (
+    target: ScopedThreadRef,
+    messageId?: import("@t3tools/contracts").MessageId | null,
+  ) =>
+    dismissNeedsReplyMutation({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, ...(messageId === undefined ? {} : { messageId }) },
+    });
+  const clearDashboardPreviewIfActive = (ref: ScopedThreadRef) => {
+    if (getDashboardPreviewThreadId() === scopedThreadKey(ref)) setDashboardPreviewThreadId(null);
+  };
   const createProjectFromThread = useAtomCommand(projectEnvironment.createFromThread, {
     reportFailure: false,
   });
@@ -468,7 +530,12 @@ export function useThreadActions() {
       failureTitle: m(msg("Failed to undo archive")),
     });
 
+    clearDashboardPreviewIfActive(threadRef);
     if (shouldNavigateToDraft && !navigatedDuringArchive) {
+      if (getWorkspaceHomeMode() === "dashboard") {
+        await router.navigate({ to: "/", replace: true });
+        return archiveResult;
+      }
       const navigationResult = await settlePromise(() =>
         handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId)),
       );
@@ -672,10 +739,12 @@ export function useThreadActions() {
     clearTerminalUiState(threadRef);
     clearDeletedThreadPanelState(threadRef);
 
+    clearDashboardPreviewIfActive(threadRef);
     if (shouldNavigateToFallback && !navigatedDuringDelete) {
-      const fallbackThread = fallbackThreadId
-        ? readThreadShell(scopeThreadRef(threadRef.environmentId, fallbackThreadId))
-        : null;
+      const fallbackThread =
+        getWorkspaceHomeMode() === "dashboard" || !fallbackThreadId
+          ? null
+          : readThreadShell(scopeThreadRef(threadRef.environmentId, fallbackThreadId));
       await navigateAfterThreadDeletion(() =>
         fallbackThread
           ? router.navigate({
@@ -854,7 +923,10 @@ export function useThreadActions() {
     return result;
   };
 
-  const settleThread = async (target: ScopedThreadRef) => {
+  const settleThread = async (
+    target: ScopedThreadRef,
+    options?: { readonly skipPinnedConfirmation?: boolean },
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -866,6 +938,19 @@ export function useThreadActions() {
       );
     }
     const resolved = resolveThreadTarget(target);
+    if (
+      !options?.skipPinnedConfirmation &&
+      resolved?.thread.pinnedAt != null &&
+      threadTriagePermitted(target.environmentId)
+    ) {
+      const confirmationResult = await confirmPinnedThreadsSettle([resolved.thread.title ?? null]);
+      if (confirmationResult._tag === "Failure") {
+        return confirmationResult;
+      }
+      if (!confirmationResult.value) {
+        return AsyncResult.failure(Cause.interrupt());
+      }
+    }
     const nowIso = new Date().toISOString();
     const wokeAt = resolved ? threadWokeAt(resolved.thread, { now: nowIso }) : null;
     const undoPlan = ThreadUndo.planThreadUndo("settle", resolved?.thread);
@@ -885,6 +970,7 @@ export function useThreadActions() {
     if (wokeAt !== null) {
       markThreadVisited(scopedThreadKey(target), wokeAt);
     }
+    clearDashboardPreviewIfActive(target);
     showThreadUndoNotice({
       action: "Settled",
       claim: action,
@@ -1086,6 +1172,8 @@ export function useThreadActions() {
     reorderPinnedThread,
     reorderActiveThread,
     markThreadUnread,
+    flagThreadNeedsReply,
+    dismissThreadNeedsReply,
     setThreadAutoSettle,
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({

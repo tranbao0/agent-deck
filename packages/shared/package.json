@@ -730,6 +730,10 @@
     "./assistantInsights": {
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
+    },
+    "./needsReply": {
+      "types": "./src/needsReply.ts",
+      "import": "./src/needsReply.ts"
     }
   },
   "scripts": {

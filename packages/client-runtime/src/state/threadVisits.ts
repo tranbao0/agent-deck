@@ -32,6 +32,14 @@ interface VisitedShell {
   readonly wokeAt?: string | null | undefined;
 }
 
+export interface StickyUnreadWatermarkStore {
+  readonly read: (ref: ScopedThreadRef) => string | null;
+  readonly write: (ref: ScopedThreadRef, visitedAt: string) => void;
+  readonly clear: (ref: ScopedThreadRef) => void;
+  readonly onMount?: (ref: ScopedThreadRef) => void;
+  readonly onUnmount?: (ref: ScopedThreadRef) => void;
+}
+
 export interface ThreadVisitTrackerOptions {
   readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<VisitedShell | null>;
   readonly sessionGenerationAtom: (environmentId: EnvironmentId) => Atom.Atom<number>;
@@ -50,6 +58,11 @@ export interface ThreadVisitTrackerOptions {
    * recorded; the open and the watermark catch up when it turns true.
    */
   readonly viewingAtom?: Atom.Atom<boolean>;
+  /*
+  Persists a thread's seen watermark while it stays open after an explicit
+  mark-unread so a startup restore does not immediately re-mark it read.
+  */
+  readonly stickyUnreadWatermark?: StickyUnreadWatermarkStore;
 }
 
 /**
@@ -62,6 +75,9 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
     const ref = parseThreadKey(key);
     return Atom.make((get) => {
       const registry = get.registry;
+      const stickyStore = options.stickyUnreadWatermark;
+      stickyStore?.onMount?.(ref);
+      const persistedWatermark = stickyStore?.read(ref) ?? null;
       // Showing the thread is the open, whether or not its shell has arrived;
       // the shell only decides when the server hears about it.
       // Recorded even when the server cannot take opens, so recents follow
@@ -70,7 +86,8 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
       // Dedupe per watermark: the shell updates again before the command's echo
       // lands. It also keeps a mark-unread on the open thread sticky, since the
       // rewind leaves updatedAt untouched.
-      let lastDispatchedUpdatedAt: string | null = null;
+      let lastDispatchedUpdatedAt: string | null = persistedWatermark;
+      let preservedOnMount = persistedWatermark !== null;
       let lastAcceptedUpdatedAt: string | null = null;
       let retryPending = false;
       let pendingOpenConfirmation: {
@@ -91,6 +108,7 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
         active = false;
         clearTimer();
         releaseThreadOpen(ref.environmentId, ref.threadId);
+        stickyStore?.onUnmount?.(ref);
       });
 
       const accept = (visitedAt: string) => {
@@ -147,6 +165,7 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
           ((lastAcceptedUpdatedAt !== null && Date.parse(lastAcceptedUpdatedAt) >= visitedAtMs) ||
             (shell.lastVisitedAt != null && Date.parse(shell.lastVisitedAt) >= visitedAtMs));
         const openedAtBefore = shell.opens?.openedAt ?? null;
+        stickyStore?.clear(ref);
         lastDispatchedUpdatedAt = visitedAt;
         lastDispatchAt = Date.now();
         lastDispatchGeneration = registry.get(sessionGenerationAtom);
@@ -199,6 +218,16 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
         const wakeIsLatest = wokeAtMs > shellUpdatedAtMs;
         const visitedAt = wakeIsLatest && shell.wokeAt ? shell.wokeAt : shell.updatedAt;
         const updatedAtMs = wakeIsLatest ? wokeAtMs : shellUpdatedAtMs;
+        if (preservedOnMount) {
+          preservedOnMount = false;
+          const stickyMs = lastDispatchedUpdatedAt ? Date.parse(lastDispatchedUpdatedAt) : NaN;
+          if (!Number.isNaN(stickyMs) && stickyMs >= updatedAtMs) {
+            openPending = false;
+            return;
+          }
+          stickyStore?.clear(ref);
+          lastDispatchedUpdatedAt = null;
+        }
         if (shell.lastVisitedAt === undefined) {
           options.markLocalVisit?.(ref, visitedAt);
           return;
@@ -271,8 +300,12 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
           !retryPending &&
           lastDispatchedUpdatedAt !== null &&
           Date.parse(lastDispatchedUpdatedAt) >= updatedAtMs
-        )
+        ) {
+          if (Number.isNaN(lastVisitedAtMs) || lastVisitedAtMs < updatedAtMs) {
+            stickyStore?.write(ref, lastDispatchedUpdatedAt);
+          }
           return;
+        }
 
         const completedAtMs = shell.latestRun?.completedAt
           ? Date.parse(shell.latestRun.completedAt)

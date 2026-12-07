@@ -14591,5 +14591,8 @@
         "other": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"]
       }
     ]
-  ]
+  ],
+  "b58c83ea6a24ca43": ["Settle pinned thread \"", ["title"], "\"?"],
+  "21fa9ea4dc5dc9bc": "Settling also unpins this thread.",
+  "3c0ae5a3e06af419": "Settle"
 }

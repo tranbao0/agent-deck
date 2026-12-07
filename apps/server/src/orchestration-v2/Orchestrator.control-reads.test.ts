@@ -635,6 +635,7 @@ it.effect("mark unread leaves a future snooze untouched", () =>
     const visited = yield* projections.getThread(threadId);
     assert.isNotNull(visited.snoozedUntil);
 
+    const markedAt = yield* DateTime.now;
     yield* orchestrator.dispatch({
       type: "thread.mark-unread",
       commandId: CommandId.make("mark-unread-future-snooze"),
@@ -643,6 +644,7 @@ it.effect("mark unread leaves a future snooze untouched", () =>
     assert.deepEqual(yield* projections.getThread(threadId), {
       ...visited,
       lastVisitedAt: DateTime.subtract(completedAt, { milliseconds: 1 }),
+      markedUnreadAt: markedAt,
     });
   }).pipe(Effect.provide(layerTest)),
 );

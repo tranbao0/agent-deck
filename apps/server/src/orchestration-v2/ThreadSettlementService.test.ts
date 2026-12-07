@@ -62,7 +62,7 @@ function at(offsetMs: number): DateTime.Utc {
 }
 
 type SettlementShell = OrchestrationV2ThreadShell &
-  Pick<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">;
+  Pick<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt" | "markedUnreadAt">;
 
 function shell(overrides: Partial<SettlementShell> = {}): SettlementShell {
   return {
@@ -199,6 +199,106 @@ describe("isAutoSettlementCandidate", () => {
     expect(
       ThreadSettlementService.isSnoozed(shell({ ...snoozed, snoozedUntil: at(-1) }), NOW_MS),
     ).toBe(false);
+  });
+
+  it("blocks auto-settlement while a manual needs-reply flag is active", () => {
+    const flaggedAt = at(-2 * DAY_MS);
+    const activeFlag = {
+      flaggedAt,
+      flagSource: "user" as const,
+      flagNote: "Wait for user reply",
+      dismissedAt: null,
+      dismissedMessageId: null,
+    };
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({
+          latestUserAuthoredMessageAt: null,
+          latestUserMessageAt: null,
+          needsReply: activeFlag,
+        }),
+        NOW_MS,
+      ),
+    ).toBe(false);
+    // An agent-written user-role message after the flag leaves latestUserAuthoredMessageAt behind.
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({
+          latestUserAuthoredMessageAt: at(-3 * DAY_MS),
+          latestUserMessageAt: at(-1 * DAY_MS),
+          needsReply: activeFlag,
+        }),
+        NOW_MS,
+      ),
+    ).toBe(false);
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({
+          latestUserAuthoredMessageAt: null,
+          latestUserMessageAt: at(-1 * DAY_MS),
+          needsReply: activeFlag,
+        }),
+        NOW_MS,
+      ),
+    ).toBe(false);
+    // A reply authored by a person after the flag clears the block.
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({
+          latestUserAuthoredMessageAt: at(-1 * DAY_MS),
+          latestUserMessageAt: at(-1 * DAY_MS),
+          needsReply: activeFlag,
+        }),
+        NOW_MS,
+      ),
+    ).toBe(true);
+    // A dismissal at or after the flag clears the block.
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({
+          latestUserAuthoredMessageAt: null,
+          latestUserMessageAt: null,
+          needsReply: {
+            ...activeFlag,
+            dismissedAt: flaggedAt,
+          },
+        }),
+        NOW_MS,
+      ),
+    ).toBe(true);
+  });
+
+  it("blocks auto-settlement while markedUnreadAt is set", () => {
+    const completedAt = at(-8 * DAY_MS);
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({
+          latestRunCompletedAt: completedAt,
+          lastVisitedAt: DateTime.subtract(completedAt, { milliseconds: 1 }),
+          markedUnreadAt: at(-7 * DAY_MS),
+        }),
+        NOW_MS,
+      ),
+    ).toBe(false);
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({
+          latestRunCompletedAt: completedAt,
+          lastVisitedAt: null,
+          markedUnreadAt: null,
+        }),
+        NOW_MS,
+      ),
+    ).toBe(true);
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({
+          latestRunCompletedAt: completedAt,
+          lastVisitedAt: at(-7 * DAY_MS),
+        }),
+        NOW_MS,
+      ),
+    ).toBe(true);
   });
 });
 
@@ -363,6 +463,91 @@ describe("resolveAutoSettlementAt", () => {
         autoSettleOnMerge: false,
       }),
     ).toEqual(shell().createdAt);
+  });
+
+  it("does not settle a thread with a merged pull request while a needs-reply flag is active", () => {
+    const flaggedAt = at(-2 * 60 * 60 * 1_000);
+    const flagged = shell({
+      latestUserMessageAt: at(-3 * 60 * 60 * 1_000),
+      latestUserAuthoredMessageAt: at(-3 * 60 * 60 * 1_000),
+      latestRunCompletedAt: at(-90 * 60 * 1_000),
+      needsReply: {
+        flaggedAt,
+        flagSource: "user",
+        flagNote: "Confirm follow-up before closing",
+        dismissedAt: null,
+        dismissedMessageId: null,
+      },
+    });
+    const merged = {
+      state: "merged" as const,
+      mergedAt: DateTime.formatIso(at(-60 * 60 * 1_000)),
+    };
+    const input = {
+      thread: flagged,
+      pullRequest: merged,
+      nowMs: NOW_MS,
+      autoSettleAfterDays: 7,
+      autoSettleOnMerge: true,
+    };
+    expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toBeNull();
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        ...input,
+        thread: {
+          ...flagged,
+          needsReply: { ...flagged.needsReply!, dismissedAt: at(-30 * 60 * 1_000) },
+        },
+      }),
+    ).toEqual(at(-90 * 60 * 1_000));
+  });
+
+  it("does not settle an inactive or merged-PR thread while markedUnreadAt is set", () => {
+    const completedAt = at(-8 * DAY_MS);
+    const marked = shell({
+      latestUserMessageAt: at(-9 * DAY_MS),
+      latestRunCompletedAt: completedAt,
+      lastVisitedAt: DateTime.subtract(completedAt, { milliseconds: 1 }),
+      markedUnreadAt: at(-7 * DAY_MS),
+    });
+    const inactivityInput = {
+      thread: marked,
+      pullRequest: null,
+      nowMs: NOW_MS,
+      autoSettleAfterDays: 7,
+      autoSettleOnMerge: false,
+    };
+    expect(ThreadSettlementService.resolveAutoSettlementAt(inactivityInput)).toBeNull();
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        ...inactivityInput,
+        thread: shell({ ...marked, markedUnreadAt: null, lastVisitedAt: null }),
+      }),
+    ).toEqual(completedAt);
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        ...inactivityInput,
+        thread: shell({ ...marked, markedUnreadAt: null, lastVisitedAt: at(-7 * DAY_MS) }),
+      }),
+    ).toEqual(completedAt);
+
+    const mergeInput = {
+      thread: marked,
+      pullRequest: {
+        state: "merged" as const,
+        mergedAt: DateTime.formatIso(at(-60 * 60 * 1_000)),
+      },
+      nowMs: NOW_MS,
+      autoSettleAfterDays: 7,
+      autoSettleOnMerge: true,
+    };
+    expect(ThreadSettlementService.resolveAutoSettlementAt(mergeInput)).toBeNull();
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        ...mergeInput,
+        thread: shell({ ...marked, markedUnreadAt: null, lastVisitedAt: at(-7 * DAY_MS) }),
+      }),
+    ).toEqual(completedAt);
   });
 });
 
@@ -815,6 +1000,130 @@ describe("ThreadSettlementServiceV2 worker", () => {
         ]);
       }).pipe(Effect.provide(fixture.layer));
     }),
+  );
+
+  it.effect(
+    "keeps active needs-reply threads across startup sweeps while settling answered and dismissed ones",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const old = DateTime.makeUnsafe("2026-08-15T00:00:00.000Z");
+        const flaggedAt = DateTime.makeUnsafe("2026-08-16T00:00:00.000Z");
+        const afterFlag = DateTime.makeUnsafe("2026-08-17T00:00:00.000Z");
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+
+        const seedThread = (id: string, overrides: Partial<OrchestrationV2AppThread> = {}) =>
+          Effect.gen(function* () {
+            const thread = {
+              ...appThread(id, null),
+              createdAt: old,
+              updatedAt: old,
+              ...overrides,
+            };
+            yield* store.apply({
+              type: "thread.created",
+              id: EventId.make(`created:${thread.id}`),
+              threadId: thread.id,
+              occurredAt: old,
+              payload: thread,
+            });
+            return thread.id;
+          });
+        const seedMessage = (
+          threadId: ThreadId,
+          id: string,
+          createdBy: "user" | "agent",
+          sentAt: DateTime.Utc,
+        ) =>
+          store.apply({
+            type: "message.updated",
+            id: EventId.make(`message:${id}`),
+            threadId,
+            occurredAt: sentAt,
+            payload: {
+              id: MessageId.make(id),
+              threadId,
+              runId: null,
+              nodeId: null,
+              role: "user",
+              createdBy,
+              creationSource: createdBy === "user" ? "web" : "mcp",
+              text: id,
+              attachments: [],
+              streaming: false,
+              createdAt: sentAt,
+              updatedAt: sentAt,
+            },
+          });
+
+        const baseFlag = {
+          flaggedAt,
+          flagSource: "user" as const,
+          flagNote: "Follow up",
+          dismissedAt: null,
+          dismissedMessageId: null,
+        };
+        const flaggedNoReply = yield* seedThread("flagged-no-reply", { needsReply: baseFlag });
+        const flaggedAgentMessage = yield* seedThread("flagged-agent-msg", {
+          needsReply: baseFlag,
+        });
+        yield* seedMessage(flaggedAgentMessage, "msg-agent-wake", "agent", afterFlag);
+        const flaggedMergedPr = yield* seedThread("flagged-merged-pr", {
+          needsReply: baseFlag,
+          pullRequests: [
+            {
+              host: "example.test",
+              repository: "owner/repository",
+              number: 42,
+              url: "https://example.test/owner/repository/pull/42",
+              source: "manual",
+              linkedAt: DateTime.formatIso(old),
+              snapshot: {
+                state: "merged",
+                title: "Pull request",
+                headBranch: "feature",
+                baseBranch: "main",
+                isDraft: false,
+                updatedAt: NOW,
+                syncedAt: NOW,
+                mergedAt: NOW,
+              },
+              stack: null,
+            },
+          ],
+        });
+        const flaggedAnswered = yield* seedThread("flagged-answered", { needsReply: baseFlag });
+        yield* seedMessage(flaggedAnswered, "msg-user-reply", "user", afterFlag);
+        const flaggedDismissed = yield* seedThread("flagged-dismissed", {
+          needsReply: { ...baseFlag, dismissedAt: afterFlag },
+        });
+
+        const runStartupSweep = () =>
+          Effect.gen(function* () {
+            const fixture = yield* makeHarness({
+              snapshot: makeSnapshot([]),
+              settings: {
+                ...DEFAULT_SERVER_SETTINGS,
+                sidebarAutoSettleAfterDays: 7,
+                sidebarAutoSettleOnMerge: true,
+              },
+              projections: store,
+            });
+            return yield* Effect.gen(function* () {
+              const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+              yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+              return (yield* Ref.get(fixture.commands)).map((command) => command.threadId);
+            }).pipe(Effect.provide(fixture.layer));
+          });
+
+        // Two startup sweeps simulate a server restart reading the same persisted store.
+        for (const settled of [yield* runStartupSweep(), yield* runStartupSweep()]) {
+          assert.deepEqual(new Set(settled), new Set([flaggedAnswered, flaggedDismissed]));
+          assert.isFalse(settled.includes(flaggedNoReply));
+          assert.isFalse(settled.includes(flaggedAgentMessage));
+          assert.isFalse(settled.includes(flaggedMergedPr));
+        }
+      }).pipe(Effect.provide(projectionStoreSql)),
   );
 
   it.effect("keeps idle unlinked branch threads with an open PR under retention", () =>

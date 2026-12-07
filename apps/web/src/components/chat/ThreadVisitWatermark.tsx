@@ -7,6 +7,7 @@ import { Atom } from "effect/reactivity";
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadHtmlPreviewTheme } from "../../hooks/useHtmlRenderTheme";
 import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/documentActivity";
+import { stickyUnreadWatermarkStore } from "../../lib/stickyUnreadWatermarks";
 import { useUiStateStore } from "../../uiStateStore";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 
@@ -27,6 +28,7 @@ const threadVisitTracker = createThreadVisitTracker({
   markLocalVisit: (ref, visitedAt) =>
     useUiStateStore.getState().markThreadVisited(scopedThreadKey(ref), visitedAt),
   viewingAtom: documentViewedAtom,
+  stickyUnreadWatermark: stickyUnreadWatermarkStore,
 });
 
 // The visit watermark is the one part of the chat view that follows the

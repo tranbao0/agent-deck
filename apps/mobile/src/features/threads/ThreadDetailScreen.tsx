@@ -14,6 +14,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
+import { mobileStickyUnreadWatermarkStore } from "../../state/sticky-unread-watermarks";
 import {
   useChildThreadInputs,
   useEnvironmentServerConfig,
@@ -417,6 +418,7 @@ const threadVisitTracker = createThreadVisitTracker({
   threadShellAtom: (ref) => wakeAwareVisitShell(threadKey(ref)),
   sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
   visit: threadEnvironment.visit,
+  stickyUnreadWatermark: mobileStickyUnreadWatermarkStore,
 });
 
 // Past the composer's 180 ms height animation.

@@ -16,6 +16,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
+import { getWorkspaceHomeMode } from "../dashboard/dashboardPreferences";
 import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
@@ -396,6 +397,10 @@ function EventRouter({
       useUiStateStore.getState().setProjectExpanded(bootstrapProjectKey, true);
 
       if (readPathname() !== "/") {
+        return;
+      }
+      if (getWorkspaceHomeMode() === "dashboard") {
+        handledBootstrapThreadIdRef.current = payload.bootstrapThreadId;
         return;
       }
       if (skipInitialBootstrapNavigationRef.current) {

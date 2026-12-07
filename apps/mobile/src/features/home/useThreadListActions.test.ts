@@ -29,7 +29,12 @@ const state = vi.hoisted(() => ({
     environmentId: string;
     input: { threadId: string; orderKey?: string; snoozedUntil?: string; reason?: string };
   }[],
-  dialogs: [] as { onConfirm: () => void }[],
+  dialogs: [] as {
+    title?: string;
+    message?: string;
+    onConfirm: () => void;
+    onCancel?: () => void;
+  }[],
   alerts: [] as {
     title: string;
     buttons?: { text: string; onPress?: () => void }[];
@@ -59,7 +64,12 @@ vi.mock("expo-haptics", () => ({
 vi.mock("../../components/ui/Dialog", () => ({
   alert: (title: string, _message: string, buttons?: { text: string; onPress?: () => void }[]) =>
     state.alerts.push({ title, buttons }),
-  confirm: (dialog: { onConfirm: () => void }) => state.dialogs.push(dialog),
+  confirm: (dialog: {
+    title?: string;
+    message?: string;
+    onConfirm: () => void;
+    onCancel?: () => void;
+  }) => state.dialogs.push(dialog),
 }));
 vi.mock("../archive/useArchivedThreadSnapshots", () => ({
   refreshArchivedThreadsForEnvironment: (environmentId: string) => {
@@ -372,7 +382,9 @@ describe("thread action undo", () => {
       pinOrderKey: "m",
       snoozedUntil: "2099-01-01T09:00:00.000Z",
     });
-    expect(await useThreadListActions().settleThread(thread)).toBe(true);
+    const pending = useThreadListActions().settleThread(thread);
+    state.dialogs.pop()!.onConfirm();
+    expect(await pending).toBe(true);
     const undo = readThreadUndoNotice()!.undo;
     expect(readThreadUndoNotice()?.action).toBe("Settled");
     await undo();
@@ -450,6 +462,23 @@ describe("thread action undo", () => {
     expect(readThreadUndoNotice()).toBeNull();
     await undo();
     expect(state.requests.map(({ action }) => action)).toEqual(["unpin"]);
+  });
+
+  it("asks for confirmation before settling a pinned thread and aborts on cancel", async () => {
+    const actions = useThreadListActions();
+    const pinned = makeThread({ pinnedAt: "2026-09-02T00:00:00.000Z" });
+    const cancelled = actions.settleThread(pinned);
+    expect(state.dialogs).toHaveLength(1);
+    expect(state.dialogs[0]?.message).toBe("Settling also unpins this thread.");
+    state.dialogs.pop()!.onCancel?.();
+    expect(await cancelled).toBe(false);
+    expect(state.requests).toEqual([]);
+    expect(readThreadUndoNotice()).toBeNull();
+
+    const unpinned = makeThread();
+    expect(await actions.settleThread(unpinned)).toBe(true);
+    expect(state.dialogs).toHaveLength(0);
+    expect(state.requests.map(({ action }) => action)).toEqual(["settle"]);
   });
 });
 

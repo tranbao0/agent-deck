@@ -13,6 +13,11 @@ import {
   AgentFeedbackTrace,
 } from "./agentFeedback.ts";
 import {
+  OrchestrationV2ThreadNeedsReply,
+  OrchestrationV2ThreadNeedsReplyJson,
+  OrchestrationV2ThreadNeedsReplySource,
+} from "./needsReply.ts";
+import {
   GitRefName,
   CheckpointId,
   CheckpointRef,
@@ -611,7 +616,9 @@ export const OrchestrationV2AppThread = Schema.Struct({
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  needsReply: Schema.optional(Schema.NullOr(OrchestrationV2ThreadNeedsReply)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  markedUnreadAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   activeOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** Absent on threads written before tags existed; read as empty. */
@@ -666,9 +673,15 @@ export function applyOrchestrationV2ThreadVisit<Thread extends OrchestrationV2Ap
   thread: Thread,
   visit: OrchestrationV2ThreadVisit,
 ): Thread {
+  const visitChanged =
+    thread.lastVisitedAt === null || visit.lastVisitedAt === null
+      ? thread.lastVisitedAt !== visit.lastVisitedAt
+      : DateTime.toEpochMillis(visit.lastVisitedAt) !==
+        DateTime.toEpochMillis(thread.lastVisitedAt);
   return {
     ...thread,
     lastVisitedAt: visit.lastVisitedAt,
+    ...(visitChanged && thread.markedUnreadAt != null ? { markedUnreadAt: null } : {}),
     ...(visit.opens === undefined ? {} : { opens: visit.opens }),
   };
 }
@@ -2329,6 +2342,8 @@ export const OrchestrationV2DomainEvent = Schema.Union([
       "thread.tool-overrides-updated",
       "thread.visited",
       "thread.marked-unread",
+      "thread.needs-reply-flagged",
+      "thread.needs-reply-dismissed",
       "thread.metadata-updated",
       "thread.pull-request-synced",
       "thread.issue-synced",
@@ -2583,6 +2598,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   goal: Schema.optional(Schema.NullOr(OrchestrationV2ProviderGoal)),
+  contextUsage: Schema.optional(Schema.NullOr(ThreadTokenUsageSnapshot)),
   itemCount: NonNegativeInt,
   visibleItemCount: NonNegativeInt,
   createdAt: Schema.DateTimeUtc,
@@ -2595,6 +2611,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  needsReply: Schema.optional(Schema.NullOr(OrchestrationV2ThreadNeedsReply)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   activeOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -2775,7 +2792,9 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  needsReply: Schema.optional(Schema.NullOr(OrchestrationV2ThreadNeedsReplyJson)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  markedUnreadAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtcFromString).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -3243,6 +3262,7 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  needsReply: Schema.optional(Schema.NullOr(OrchestrationV2ThreadNeedsReplyJson)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   titleRegeneration: Schema.optional(
@@ -3304,6 +3324,8 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
       "thread.tool-overrides-updated",
       "thread.visited",
       "thread.marked-unread",
+      "thread.needs-reply-flagged",
+      "thread.needs-reply-dismissed",
       "thread.pull-request-synced",
       "thread.issue-synced",
       "thread.metadata-updated",
@@ -3618,6 +3640,19 @@ export const OrchestrationV2Command = Schema.Union([
     type: Schema.Literal("thread.mark-unread"),
     commandId: CommandId,
     threadId: ThreadId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.needs-reply.flag"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    source: Schema.optional(OrchestrationV2ThreadNeedsReplySource),
+    note: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.needs-reply.dismiss"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    messageId: Schema.optional(Schema.NullOr(MessageId)),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.metadata.update"),

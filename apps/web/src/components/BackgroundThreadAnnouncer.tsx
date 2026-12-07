@@ -5,10 +5,11 @@ import type { AnyRouter } from "@tanstack/react-router";
 import type { AtomRegistry } from "effect/reactivity";
 
 import { useComposerDraftStore } from "../composerDraftStore";
+import { subscribeDashboardPreferences } from "../dashboard/dashboardPreferences";
+import { readVisibleOpenThreadRef } from "../dashboard/dashboardRouteSync";
 import { createLiveRegion } from "../hooks/useLiveRegion";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
-import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "../threadRoutes";
 import {
   type BackgroundThreadMemory,
   type BackgroundThreadSnapshot,
@@ -21,12 +22,7 @@ const backgroundThreadLiveRegion = createLiveRegion();
 const attachBackgroundThreadRegion = backgroundThreadLiveRegion.attach;
 
 function readOpenThreadKey(router: AnyRouter): string | null {
-  const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
-  const draft =
-    target?.kind === "draft"
-      ? useComposerDraftStore.getState().getDraftSession(target.draftId)
-      : null;
-  const ref = resolveActiveThreadRouteRef(target, draft);
+  const ref = readVisibleOpenThreadRef(router);
   return ref === null ? null : scopedThreadKey(ref);
 }
 
@@ -75,6 +71,7 @@ export function startBackgroundThreadAnnouncements(
     registry.subscribe(liveShellEnvironmentIdsAtom, update),
     router.subscribe("onResolved", updateOpenThread),
     useComposerDraftStore.subscribe(updateOpenThread),
+    subscribeDashboardPreferences(updateOpenThread),
   ];
   update();
   return () => {

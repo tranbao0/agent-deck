@@ -186,6 +186,7 @@ export interface Preferences {
   readonly threadSearchHistory?: ReadonlyArray<string>;
   readonly pullRequestListFilters?: PullRequestListPreferences;
   readonly workspaceSelections?: WorkspaceSelections;
+  readonly stickyUnreadWatermarks?: Readonly<Record<string, string>>;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
 }
@@ -282,6 +283,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadSearchHistory?: ReadonlyArray<string>;
     pullRequestListFilters?: PullRequestListPreferences;
     workspaceSelections?: WorkspaceSelections;
+    stickyUnreadWatermarks?: Readonly<Record<string, string>>;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
   } = {};
@@ -480,6 +482,17 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (isWorkspaceSelections(parsed.workspaceSelections)) {
     preferences.workspaceSelections = parsed.workspaceSelections;
+  }
+  if (
+    parsed.stickyUnreadWatermarks &&
+    typeof parsed.stickyUnreadWatermarks === "object" &&
+    !Array.isArray(parsed.stickyUnreadWatermarks)
+  ) {
+    preferences.stickyUnreadWatermarks = Object.fromEntries(
+      Object.entries(parsed.stickyUnreadWatermarks).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
   }
   if (Array.isArray(parsed.pullRequestSavedViews)) {
     preferences.pullRequestSavedViews = parsed.pullRequestSavedViews.filter(isPullRequestSavedView);

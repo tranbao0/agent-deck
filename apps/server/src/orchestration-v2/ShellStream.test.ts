@@ -5,7 +5,7 @@ import type {
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
-import { ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -601,6 +601,71 @@ describe("skipUnchangedThreadShells", () => {
           ...projected([[4, "turn-item.updated"]]),
         ]);
         expect(sent).toEqual([1, 3]);
+      }),
+  );
+
+  it.effect(
+    "throttles streaming preview-only updates for running threads while forwarding status changes immediately",
+    () =>
+      Effect.gen(function* () {
+        const msgId = MessageId.make("msg-stream");
+        const sent = yield* run([
+          updated(
+            1,
+            shell("a", {
+              status: "running",
+              latestVisibleMessage: {
+                id: msgId,
+                role: "assistant",
+                text: "chunk 1",
+                updatedAt: at(100),
+              },
+            }),
+          ),
+          { advanceMs: 200 },
+          updated(
+            2,
+            shell("a", {
+              status: "running",
+              updatedAt: at(200),
+              latestVisibleMessage: {
+                id: msgId,
+                role: "assistant",
+                text: "chunk 1 chunk 2",
+                updatedAt: at(200),
+              },
+            }),
+          ),
+          { advanceMs: 900 },
+          updated(
+            3,
+            shell("a", {
+              status: "running",
+              updatedAt: at(1_100),
+              latestVisibleMessage: {
+                id: msgId,
+                role: "assistant",
+                text: "chunk 1 chunk 2 chunk 3",
+                updatedAt: at(1_100),
+              },
+            }),
+          ),
+          { advanceMs: 100 },
+          updated(
+            4,
+            shell("a", {
+              status: "idle",
+              updatedAt: at(1_200),
+              latestVisibleMessage: {
+                id: msgId,
+                role: "assistant",
+                text: "chunk 1 chunk 2 chunk 3 done",
+                updatedAt: at(1_200),
+              },
+            }),
+          ),
+        ]);
+        expect(sent).toEqual([1, 3, 4]);
       }),
   );
 });

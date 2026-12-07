@@ -20,6 +20,8 @@ import {
   ShieldQuestionIcon,
 } from "lucide-react";
 
+import { subscribeDashboardPreferences } from "../dashboard/dashboardPreferences";
+import { readVisibleOpenThreadRef } from "../dashboard/dashboardRouteSync";
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
@@ -99,11 +101,10 @@ export function startThreadNotifications(
       openToasts.delete(key);
     }
   };
-  const activeThread = () =>
-    (router.state.matches.at(-1)?.params ?? {}) as {
-      environmentId?: EnvironmentId;
-      threadId?: ThreadId;
-    };
+  const activeThread = () => {
+    const ref = readVisibleOpenThreadRef(router);
+    return ref === null ? {} : { environmentId: ref.environmentId, threadId: ref.threadId };
+  };
   const closeOpenedThreadToasts = () => {
     const { environmentId, threadId } = activeThread();
     if (environmentId === undefined || threadId === undefined) return;
@@ -443,6 +444,7 @@ export function startThreadNotifications(
     registry.subscribe(environmentThreadShells.threadRefsAtom, closeHiddenPending),
   ];
   const unsubscribeRoute = router.subscribe("onResolved", closeOpenedThreadToasts);
+  const unsubscribeDashboard = subscribeDashboardPreferences(closeOpenedThreadToasts);
   onSettings();
 
   return () => {
@@ -450,6 +452,7 @@ export function startThreadNotifications(
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();
     unsubscribeRoute();
+    unsubscribeDashboard();
     for (const entry of watched.values()) entry.unsubscribe();
     watched.clear();
     stopModeListeners();

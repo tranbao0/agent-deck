@@ -5,6 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, render } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { __resetStickyUnreadForTests } from "../../lib/stickyUnreadWatermarks";
 
 const mocks = vi.hoisted(() => ({
   visitRun: vi.fn(),
@@ -96,4 +97,47 @@ it("does not mark a run that finishes in a background window as seen", async () 
   window.dispatchEvent(new Event("focus"));
 
   expect(visitedThreadIds()).toEqual(["c", "c"]);
+});
+
+it("keeps a restored thread unread on reload even when a side chat mounts first", async () => {
+  mocks.visitRun.mockReset();
+  mocks.visitRun.mockReturnValue(Effect.void);
+  const mainThread: ScopedThreadRef = {
+    environmentId: ENVIRONMENT,
+    threadId: ThreadId.make("main-reload-fresh"),
+  };
+  const sideThread: ScopedThreadRef = {
+    environmentId: ENVIRONMENT,
+    threadId: ThreadId.make("side-reload-fresh"),
+  };
+  const updatedAt = "2026-01-02T00:00:00.000Z";
+  setShell(mainThread, updatedAt);
+  setShell(sideThread, updatedAt);
+  using _focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  using _timers = fakeTimers();
+  vi.setSystemTime(NOW);
+
+  const prevHref = window.location.pathname + window.location.search + window.location.hash;
+  window.history.replaceState(null, "", `/${ENVIRONMENT}/${mainThread.threadId}`);
+  try {
+    // Seed sessionStorage as if the previous page marked mainThread unread before a hard reload.
+    window.sessionStorage.setItem(
+      "t3code:sticky-unread-watermarks:session:v1",
+      JSON.stringify({ [`${ENVIRONMENT}:${mainThread.threadId}`]: updatedAt }),
+    );
+    __resetStickyUnreadForTests();
+
+    // Right panel mounts a side chat ThreadVisitWatermark before the main ThreadVisitWatermark.
+    await using _reloaded = await render(
+      <AppAtomRegistryProvider>
+        <ThreadVisitWatermark threadRef={sideThread} />
+        <ThreadVisitWatermark threadRef={mainThread} />
+      </AppAtomRegistryProvider>,
+    );
+    expect(visitedThreadIds()).toEqual(["side-reload-fresh"]);
+  } finally {
+    window.history.replaceState(null, "", prevHref);
+    window.sessionStorage.removeItem("t3code:sticky-unread-watermarks:session:v1");
+    window.localStorage.removeItem("t3code:sticky-unread-watermarks:v1");
+  }
 });

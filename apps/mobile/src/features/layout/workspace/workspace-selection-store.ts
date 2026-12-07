@@ -1,4 +1,5 @@
 import type { NavigationState } from "@react-navigation/native";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Linking from "expo-linking";
 import { AppState, Dimensions, Platform } from "react-native";
@@ -24,6 +25,10 @@ import {
   startOpeningEnvironmentThread,
   threadEnvironment,
 } from "../../../state/threads";
+import {
+  armMobileStickyUnreadRestore,
+  hydrateMobileStickyUnreadWatermarks,
+} from "../../../state/sticky-unread-watermarks";
 import {
   rememberedSettingsPage,
   workspaceSelectionsIn,
@@ -76,6 +81,7 @@ export function hydrateWorkspaceSelections() {
   if (!REMEMBERS) return Promise.resolve();
   hydration ??= loadPreferences()
     .then((preferences) => {
+      hydrateMobileStickyUnreadWatermarks(preferences.stickyUnreadWatermarks);
       selections = { ...withoutRouteKeys(preferences.workspaceSelections), ...selections };
       saved = selections;
       AppState.addEventListener("change", (status) => {
@@ -162,6 +168,9 @@ export async function launchWorkspaceURL(): Promise<string | null> {
   }
   await metrics;
   if (!thread || !workspaceHasColumns() || !workspaceSelectionCheck.thread(thread)) return null;
+  armMobileStickyUnreadRestore(
+    scopeThreadRef(thread.environmentId as EnvironmentId, thread.threadId as ThreadId),
+  );
   // createURL runs encodeURI over its path, which would encode each segment a second time.
   return `${Linking.createURL("/")}threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.threadId)}`;
 }

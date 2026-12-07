@@ -1,7 +1,9 @@
+import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { useThreadActions } from "./useThreadActions";
+import * as localApiModule from "../localApi";
+import { confirmPinnedThreadsSettle, useThreadActions } from "./useThreadActions";
 import { threadEnvironment } from "../state/threads";
 import { toastManager } from "../components/ui/toast";
 import { useThreadUndoNotice } from "./showThreadUndoNotice";
@@ -21,9 +23,12 @@ const commands = vi.hoisted(() => ({
 }));
 const router = vi.hoisted(() => {
   const listeners = new Set<(event: { action: { type: string } }) => void>();
+  const state = { location: { href: "/" }, matches: [{ params: {} as Record<string, string> }] };
   return {
-    navigate: vi.fn(async () => {}),
-    state: { location: { href: "/" }, matches: [{ params: {} as Record<string, string> }] },
+    navigate: vi.fn(async (opts?: { to?: string }) => {
+      if (opts?.to === "/") state.location.href = "/";
+    }),
+    state,
     history: {
       listeners,
       subscribe: (listener: (event: { action: { type: string } }) => void) => {
@@ -170,6 +175,7 @@ describe("archive Undo", () => {
       };
       const actions = useThreadActions();
       await actions.archiveThread(target);
+      router.navigate.mockClear();
       expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Archived", count: 1 });
       expect(add).not.toHaveBeenCalled();
       // The unarchive reply arrives before the shell stream lists the thread again.
@@ -204,7 +210,7 @@ describe("archive Undo", () => {
 });
 
 describe("archive navigation", () => {
-  it.each([{ type: "REPLACE", destination: "/", expected: "/draft/project" }])(
+  it.each([{ type: "REPLACE", destination: "/", expected: "/" }])(
     "ends at $expected after a $type to $destination while archiving",
     async (route) => {
       router.state.location.href = "/undo-env/thread";
@@ -279,5 +285,57 @@ describe("settle and snooze Undo", () => {
       environmentId: target.environmentId,
       input: { threadId: target.threadId, reason: "user" },
     });
+  });
+});
+
+describe("pinned thread settle confirmation", () => {
+  it("prompts before settling a pinned thread and cancels cleanly without settling or showing an error", async () => {
+    const confirm = vi.fn<(_message: string) => Promise<boolean>>().mockResolvedValue(false);
+    vi.spyOn(localApiModule, "readLocalApi").mockReturnValue({
+      dialogs: { confirm, pickFolder: vi.fn() },
+    } as unknown as NonNullable<ReturnType<typeof localApiModule.readLocalApi>>);
+
+    threadShell.pinnedAt = "2026-01-01T00:00:00.000Z";
+    const result = await useThreadActions().settleThread(target);
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      'Settle pinned thread "Thread"?\nSettling also unpins this thread.',
+    );
+    expect(isAtomCommandInterrupted(result)).toBe(true);
+    expect(commands.settle).not.toHaveBeenCalled();
+    expect(useThreadUndoNotice.getState().notice).toBeNull();
+  });
+
+  it("settles a pinned thread after confirmation and skips prompting for unpinned threads", async () => {
+    const confirm = vi.fn<(_message: string) => Promise<boolean>>().mockResolvedValue(true);
+    vi.spyOn(localApiModule, "readLocalApi").mockReturnValue({
+      dialogs: { confirm, pickFolder: vi.fn() },
+    } as unknown as NonNullable<ReturnType<typeof localApiModule.readLocalApi>>);
+
+    await useThreadActions().settleThread(target);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(commands.settle).toHaveBeenCalledTimes(1);
+
+    threadShell.pinnedAt = "2026-01-01T00:00:00.000Z";
+    const confirmed = await useThreadActions().settleThread(target);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirmed._tag).toBe("Success");
+    expect(commands.settle).toHaveBeenCalledTimes(2);
+
+    await useThreadActions().settleThread(target, { skipPinnedConfirmation: true });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(commands.settle).toHaveBeenCalledTimes(3);
+  });
+
+  it("formats one plural confirmation for multiple pinned threads in a batch", async () => {
+    const confirm = vi.fn<(_message: string) => Promise<boolean>>().mockResolvedValue(true);
+    vi.spyOn(localApiModule, "readLocalApi").mockReturnValue({
+      dialogs: { confirm, pickFolder: vi.fn() },
+    } as unknown as NonNullable<ReturnType<typeof localApiModule.readLocalApi>>);
+
+    const result = await confirmPinnedThreadsSettle(["Alpha", "Beta"]);
+    expect(result).toMatchObject({ _tag: "Success", value: true });
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      "Settle 2 pinned threads?\nSettling also unpins these threads.",
+    );
   });
 });

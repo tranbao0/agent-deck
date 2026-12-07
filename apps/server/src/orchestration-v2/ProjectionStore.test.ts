@@ -6677,6 +6677,222 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect(
+    "reads shell latest visible message and active provider turn token usage through indexes without temporary sorts",
+    () =>
+      Effect.gen(function* () {
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const sql = yield* SqlClient.SqlClient;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread:shell-index-plan");
+        const projectId = ProjectId.make("project:shell-index-plan");
+        const providerThreadId = ProviderThreadId.make("provider-thread:shell-index-plan");
+        const nodeId = NodeId.make("node:shell-index-plan");
+
+        yield* projectionStore.apply({
+          id: EventId.make("event:shell-index-plan:thread"),
+          type: "thread.created",
+          threadId,
+          occurredAt: now,
+          payload: {
+            createdBy: "user",
+            creationSource: "web",
+            id: threadId,
+            projectId,
+            title: "Shell index plan",
+            providerInstanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: providerThreadId,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:shell-index-plan:provider-thread"),
+          type: "provider-thread.updated",
+          threadId,
+          driver,
+          providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: providerThreadId,
+            appThreadId: threadId,
+            driver,
+            providerInstanceId,
+            providerSessionId: null,
+            ownerNodeId: null,
+            nativeThreadRef: null,
+            nativeConversationHeadRef: null,
+            firstRunOrdinal: 1,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: null,
+            status: "active",
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        for (const [id, role, createdBy, creationSource, text, offsetSeconds] of [
+          ["msg:shell-index-plan:1", "user", "user", "web", "First prompt", 0],
+          ["msg:shell-index-plan:2", "assistant", "agent", "server", "Latest visible reply", 10],
+          ["msg:shell-index-plan:3", "system", "agent", "server", "Internal system note", 20],
+        ] as const) {
+          const at = DateTime.add(now, { seconds: offsetSeconds });
+          yield* projectionStore.apply({
+            id: EventId.make(`event:shell-index-plan:${id}`),
+            type: "message.updated",
+            threadId,
+            occurredAt: at,
+            payload: {
+              id: MessageId.make(id),
+              threadId,
+              runId: null,
+              nodeId: null,
+              role,
+              text,
+              attachments: [],
+              streaming: false,
+              createdBy,
+              creationSource,
+              createdAt: at,
+              updatedAt: at,
+            },
+          });
+        }
+        // Older ordinal has a later tokenUsage.updatedAt; both SQL and in-memory shell must pick highest ordinal.
+        for (const [id, ordinal, usedTokens, usageAt] of [
+          ["turn:shell-index-plan:1", 1, 42_000, DateTime.add(now, { minutes: 5 })],
+          ["turn:shell-index-plan:2", 2, 18_500, DateTime.add(now, { minutes: 1 })],
+        ] as const) {
+          yield* projectionStore.apply({
+            id: EventId.make(`event:shell-index-plan:${id}`),
+            type: "provider-turn.updated",
+            threadId,
+            nodeId,
+            driver,
+            occurredAt: now,
+            payload: {
+              id: ProviderTurnId.make(id),
+              providerThreadId,
+              nodeId,
+              runAttemptId: null,
+              nativeTurnRef: null,
+              ordinal,
+              status: "completed",
+              startedAt: now,
+              completedAt: now,
+              tokenUsage: {
+                usedTokens,
+                maxTokens: 200_000,
+                updatedAt: DateTime.formatIso(usageAt),
+              },
+            },
+          });
+        }
+
+        const { statements, tracer } = traceSqlStatements();
+        const snapshot = yield* projectionStore
+          .getShellSnapshot({ projectId, location: "active" })
+          .pipe(Effect.withTracer(tracer));
+        const threadQuery = statements.find((statement) =>
+          statement.includes("AS latest_visible_message_json"),
+        );
+        assert.isDefined(threadQuery);
+
+        const planRows = yield* sql.unsafe<{
+          readonly id: number;
+          readonly parent: number;
+          readonly detail: string;
+        }>(`EXPLAIN QUERY PLAN ${threadQuery}`);
+        const subqueries = planRows
+          .filter((row) => row.parent === 0 && row.detail.includes("SUBQUERY"))
+          .map((subquery) => ({
+            header: subquery.detail,
+            details: planRows.filter((row) => row.parent === subquery.id).map((row) => row.detail),
+          }));
+
+        // Bounded subqueries read narrow status or binding indexes and sort at most a few rows.
+        const isBoundedTempSort = (details: ReadonlyArray<string>) =>
+          details.some((d) =>
+            d.includes(
+              "orchestration_v2_projection_runs_thread_status_idx (thread_id=? AND status=?)",
+            ),
+          ) ||
+          details.some((d) =>
+            d.includes(
+              "orchestration_v2_projection_provider_session_bindings_thread_idx (thread_id=?)",
+            ),
+          ) ||
+          details.some((d) =>
+            d.includes(
+              "orchestration_v2_projection_runtime_requests_thread_status_idx (thread_id=? AND status=?)",
+            ),
+          );
+
+        const unexpectedTempSorts = subqueries.filter(
+          (subquery) =>
+            subquery.details.some((detail) => detail.includes("USE TEMP B-TREE")) &&
+            !isBoundedTempSort(subquery.details),
+        );
+        assert.deepEqual(
+          unexpectedTempSorts,
+          [],
+          `Unexpected USE TEMP B-TREE in shell subqueries:\n${unexpectedTempSorts
+            .map((s) => `${s.header}\n  ${s.details.join("\n  ")}`)
+            .join("\n")}`,
+        );
+
+        const latestVisibleSubquery = subqueries.find((subquery) =>
+          subquery.details.some((detail) =>
+            detail.includes("orchestration_v2_projection_messages_latest_visible_idx"),
+          ),
+        );
+        assert.isDefined(latestVisibleSubquery, planRows.map((row) => row.detail).join("\n"));
+        assert.include(
+          latestVisibleSubquery.details.join("\n"),
+          "SEARCH message USING INDEX orchestration_v2_projection_messages_latest_visible_idx (thread_id=?)",
+        );
+        assert.isFalse(
+          latestVisibleSubquery.details.some((detail) => detail.includes("USE TEMP B-TREE")),
+        );
+
+        const tokenUsageSubquery = subqueries.find((subquery) =>
+          subquery.details.some((detail) =>
+            detail.includes("orchestration_v2_projection_provider_turns_thread_ordinal_idx"),
+          ),
+        );
+        assert.isDefined(tokenUsageSubquery, planRows.map((row) => row.detail).join("\n"));
+        assert.include(
+          tokenUsageSubquery.details.join("\n"),
+          "SEARCH turn USING INDEX orchestration_v2_projection_provider_turns_thread_ordinal_idx (provider_thread_id=?)",
+        );
+        assert.isFalse(
+          tokenUsageSubquery.details.some((detail) => detail.includes("USE TEMP B-TREE")),
+        );
+
+        const sqlShell = snapshot.threads.find((thread) => thread.id === threadId);
+        assert.isDefined(sqlShell);
+        const memoryShell = ProjectionStore.threadShellFromProjection(
+          yield* projectionStore.getThreadProjection(threadId),
+        );
+        assert.equal(sqlShell.latestVisibleMessage?.id, MessageId.make("msg:shell-index-plan:2"));
+        assert.deepEqual(sqlShell.latestVisibleMessage, memoryShell.latestVisibleMessage);
+        assert.equal(sqlShell.contextUsage?.usedTokens, 18_500);
+        assert.deepEqual(sqlShell.contextUsage, memoryShell.contextUsage);
+      }),
+  );
+
   it.effect("reads a run's turn-start items by thread and run, not by walking thread history", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;

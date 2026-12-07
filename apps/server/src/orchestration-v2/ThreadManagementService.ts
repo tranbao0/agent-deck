@@ -125,6 +125,8 @@ function existingThreadIdsForCommand(
     // while a thread is open, so keeping them off the import path matters.
     case "thread.visit":
     case "thread.mark-unread":
+    case "thread.needs-reply.flag":
+    case "thread.needs-reply.dismiss":
       return [];
     case "thread.fork":
       return [command.sourceThreadId];

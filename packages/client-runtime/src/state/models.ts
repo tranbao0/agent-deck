@@ -16,6 +16,7 @@ import type {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  ThreadTokenUsageSnapshot,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg, type Msg } from "gt-i18n";
@@ -208,6 +209,12 @@ export interface EnvironmentThreadShell {
   readonly latestRun: ThreadRunSummary | null;
   readonly runtime: ThreadRuntimeSummary | null;
   readonly blockedOnThreadWait?: boolean;
+  readonly latestVisibleMessage?: {
+    readonly id: string;
+    readonly role: "user" | "assistant" | "system";
+    readonly text: string;
+    readonly updatedAt: string;
+  } | null;
   readonly latestUserMessageAt: string | null;
   readonly latestUserAuthoredMessageAt?: string | null;
   readonly hasPendingApprovals: boolean;
@@ -222,6 +229,8 @@ export interface EnvironmentThreadShell {
   >;
   readonly providerInstanceHistory: ReadonlyArray<ProviderInstanceId>;
   readonly goal: OrchestrationV2ProviderGoal | null;
+  readonly contextUsage?: ThreadTokenUsageSnapshot | null;
+  readonly tags?: ReadonlyArray<string>;
   readonly itemCount: number;
   readonly visibleItemCount: number;
   readonly createdAt: string;
@@ -234,6 +243,13 @@ export interface EnvironmentThreadShell {
   readonly snoozedAt: string | null;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecovery | null;
   readonly pinnedAt: string | null;
+  readonly needsReply?: {
+    readonly flaggedAt?: string | null;
+    readonly flagSource?: "user" | "agent" | null;
+    readonly flagNote?: string | null;
+    readonly dismissedAt?: string | null;
+    readonly dismissedMessageId?: string | null;
+  } | null;
   readonly autoSettleDisabledAt?: string | null;
   readonly pinOrderKey: string | null;
   readonly activeOrderKey: string | null;
@@ -372,6 +388,15 @@ export function presentThreadShell(
     latestRun,
     runtime,
     blockedOnThreadWait: thread.blockedOnThreadWait ?? false,
+    latestVisibleMessage:
+      thread.latestVisibleMessage === null
+        ? null
+        : {
+            id: thread.latestVisibleMessage.id,
+            role: thread.latestVisibleMessage.role,
+            text: thread.latestVisibleMessage.text,
+            updatedAt: iso(thread.latestVisibleMessage.updatedAt),
+          },
     latestUserMessageAt: nullableIso(thread.latestUserMessageAt),
     ...(thread.latestUserAuthoredMessageAt === undefined
       ? {}
@@ -392,6 +417,8 @@ export function presentThreadShell(
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     providerInstanceHistory: thread.providerInstanceHistory ?? [],
     goal: thread.goal ?? null,
+    contextUsage: thread.contextUsage ?? null,
+    tags: thread.tags ?? [],
     itemCount: thread.itemCount,
     visibleItemCount: thread.visibleItemCount,
     createdAt: iso(thread.createdAt),
@@ -404,6 +431,16 @@ export function presentThreadShell(
     snoozedAt: nullableIso(thread.snoozedAt ?? null),
     limitRecovery: thread.limitRecovery ?? null,
     pinnedAt: nullableIso(thread.pinnedAt ?? null),
+    needsReply:
+      thread.needsReply == null
+        ? null
+        : {
+            flaggedAt: nullableIso(thread.needsReply.flaggedAt ?? null),
+            flagSource: thread.needsReply.flagSource ?? null,
+            flagNote: thread.needsReply.flagNote ?? null,
+            dismissedAt: nullableIso(thread.needsReply.dismissedAt ?? null),
+            dismissedMessageId: thread.needsReply.dismissedMessageId ?? null,
+          },
     autoSettleDisabledAt: nullableIso(thread.autoSettleDisabledAt ?? null),
     pinOrderKey: thread.pinOrderKey ?? null,
     activeOrderKey: thread.activeOrderKey ?? null,

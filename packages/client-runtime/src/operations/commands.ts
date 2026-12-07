@@ -152,6 +152,15 @@ export interface VisitThreadInput extends ThreadCommandInput {
 
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
+export interface FlagThreadNeedsReplyInput extends ThreadCommandInput {
+  readonly source?: "user" | "agent";
+  readonly note?: string | null;
+}
+
+export interface DismissThreadNeedsReplyInput extends ThreadCommandInput {
+  readonly messageId?: MessageId | null;
+}
+
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
@@ -748,6 +757,29 @@ export const markThreadUnread = Effect.fn("EnvironmentCommands.markThreadUnread"
     threadId: input.threadId,
   });
 });
+
+export const flagThreadNeedsReply = Effect.fn("EnvironmentCommands.flagThreadNeedsReply")(
+  function* (input: FlagThreadNeedsReplyInput) {
+    return yield* dispatch({
+      type: "thread.needs-reply.flag",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      ...(input.source === undefined ? {} : { source: input.source }),
+      ...(input.note === undefined ? {} : { note: input.note }),
+    });
+  },
+);
+
+export const dismissThreadNeedsReply = Effect.fn("EnvironmentCommands.dismissThreadNeedsReply")(
+  function* (input: DismissThreadNeedsReplyInput) {
+    return yield* dispatch({
+      type: "thread.needs-reply.dismiss",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
+    });
+  },
+);
 
 export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadMetadata")(
   function* (input: UpdateThreadMetadataInput) {

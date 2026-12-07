@@ -1,4 +1,11 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  LayoutGridIcon,
+  PanelLeftIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -42,6 +49,7 @@ import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+import { setWorkspaceHomeMode, useWorkspaceHomeMode } from "../../dashboard/dashboardPreferences";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -231,9 +239,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const isOnUtilityPage = useLocation({
-    select: (location) => isSidebarUtilityPage(location.pathname),
-  });
+  const workspaceHomeMode = useWorkspaceHomeMode();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const isOnUtilityPage = isSidebarUtilityPage(pathname);
+  const isDashboardMode = workspaceHomeMode === "dashboard" || pathname === "/dashboard";
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
@@ -265,6 +274,20 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/usage" });
   };
 
+  const handleDashboardClick = () => {
+    closeMobileSidebar();
+    setWorkspaceHomeMode("dashboard");
+    void navigate({ to: "/" });
+  };
+
+  const handleClassicViewClick = () => {
+    closeMobileSidebar();
+    setWorkspaceHomeMode("classic");
+    if (pathname === "/dashboard") {
+      void navigate({ to: "/" });
+    }
+  };
+
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -283,6 +306,19 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         </SidebarMenuItem>
       ) : (
         <>
+          {isDashboardMode ? (
+            <SidebarUtilityItem
+              icon={<PanelLeftIcon />}
+              label={gt`Switch to classic view`}
+              onClick={handleClassicViewClick}
+            />
+          ) : (
+            <SidebarUtilityItem
+              icon={<LayoutGridIcon />}
+              label={gt`Dashboard`}
+              onClick={handleDashboardClick}
+            />
+          )}
           <SidebarUtilityItem
             icon={<SettingsIcon />}
             label={gt`Settings`}

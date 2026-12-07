@@ -137,6 +137,7 @@ import {
 } from "../threadSelectionStore";
 import {
   canTurnThreadIntoProject,
+  confirmPinnedThreadsSettle,
   useAcknowledgeThreadWoke,
   useThreadActions,
 } from "../hooks/useThreadActions";
@@ -1785,7 +1786,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const attemptSettle = (
     threadRef: ScopedThreadRef,
-    opts: { coSettlingKeys?: ReadonlySet<string> } = {},
+    opts: { coSettlingKeys?: ReadonlySet<string>; skipPinnedConfirmation?: boolean } = {},
   ) => {
     void (async () => {
       const threadKey = scopedThreadKey(threadRef);
@@ -1793,7 +1794,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       settlingThreadKeysRef.current.add(threadKey);
       const navigateAfterSettle = planForwardNavigation(threadKey, opts.coSettlingKeys);
       if (navigateAfterSettle) departRouteThread(threadKey);
-      const result = await settleThread(threadRef);
+      const result = await settleThread(
+        threadRef,
+        opts.skipPinnedConfirmation ? { skipPinnedConfirmation: true } : undefined,
+      );
       settlingThreadKeysRef.current.delete(threadKey);
       if (result._tag === "Failure") {
         stayOnRouteThread(threadKey);
@@ -1827,13 +1831,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const attemptSettleStable = useStableCallback(attemptSettle);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
   useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
-  const settleThreads = (threadKeys: readonly string[]) => {
-    const coSettlingKeys = new Set(threadKeys);
-    for (const threadKey of threadKeys) {
+  const settleThreads = async (threadKeys: readonly string[]): Promise<boolean> => {
+    const targets = threadKeys.flatMap((threadKey) => {
       const thread = threadByKeyRef.current.get(threadKey);
-      if (!thread || thread.settledOverride === "settled") continue;
-      attemptSettle(scopeThreadRef(thread.environmentId, thread.id), { coSettlingKeys });
+      return thread && thread.settledOverride !== "settled" ? [{ threadKey, thread }] : [];
+    });
+    if (targets.length === 0) return false;
+    const pinnedTitles = targets
+      .filter(({ thread }) => thread.pinnedAt != null)
+      .map(({ thread }) => thread.title);
+    if (pinnedTitles.length > 0) {
+      const confirmed = await confirmPinnedThreadsSettle(pinnedTitles);
+      if (confirmed._tag === "Failure" || !confirmed.value) return false;
     }
+    const coSettlingKeys = new Set(targets.map(({ threadKey }) => threadKey));
+    for (const { thread } of targets) {
+      attemptSettle(scopeThreadRef(thread.environmentId, thread.id), {
+        coSettlingKeys,
+        skipPinnedConfirmation: true,
+      });
+    }
+    return true;
   };
   const attemptUnsettle = (threadRef: ScopedThreadRef) => {
     void (async () => {
@@ -2025,7 +2043,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         onEnd: () => {
           const keys = sweptKeys.filter(canApply);
           if (action === "settle") {
-            settleThreads(keys);
+            void settleThreads(keys);
             return;
           }
           for (const key of keys) {
@@ -2685,12 +2703,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (clicked.value === "settle") {
-        settleThreads(
+        const confirmed = await settleThreads(
           actionTargets.map((thread) =>
             scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
           ),
         );
-        clearSelection();
+        if (confirmed) clearSelection();
         return;
       }
       if (clicked.value === "mark-unread") {

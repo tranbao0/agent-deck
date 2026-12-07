@@ -1,4 +1,5 @@
 import {
+  parseScopedThreadKey,
   scopedProjectKey,
   scopeProjectRef,
   scopeThreadRef,
@@ -48,6 +49,11 @@ import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaul
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
+import {
+  getDashboardPreviewTarget,
+  isDashboardHomeShowing,
+  setDashboardPreviewDraftId,
+} from "../dashboard/dashboardPreferences";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { getClientSettings, useClientSettings } from "./useSettings";
@@ -98,9 +104,18 @@ export function useNewThreadHandler() {
 export type NewThreadHandler = ReturnType<typeof createNewThreadHandler>;
 
 export function createNewThreadHandler(router: AnyRouter) {
+  const isDashboardHome = () => isDashboardHomeShowing(router);
   const getCurrentRouteTarget = () => {
     const currentRouteParams = router.state.matches[router.state.matches.length - 1]?.params ?? {};
-    return resolveThreadRouteTarget(currentRouteParams);
+    const routeTarget = resolveThreadRouteTarget(currentRouteParams);
+    if (routeTarget !== null || !isDashboardHome()) return routeTarget;
+    const previewTarget = getDashboardPreviewTarget();
+    if (previewTarget === null) return null;
+    if (previewTarget.kind === "draft") {
+      return { kind: "draft" as const, draftId: previewTarget.draftId };
+    }
+    const threadRef = parseScopedThreadKey(previewTarget.threadKey);
+    return threadRef ? { kind: "server" as const, threadRef } : null;
   };
 
   return (
@@ -111,6 +126,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
       replace?: boolean;
+      openInRoute?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
     },
@@ -359,6 +375,10 @@ export function createNewThreadHandler(router: AnyRouter) {
         ) {
           return opened;
         }
+        if (options?.openInRoute !== true && isDashboardHome()) {
+          setDashboardPreviewDraftId(emptyStoredDraftThread.draftId);
+          return opened;
+        }
         await router.navigate({
           to: "/draft/$draftId",
           params: { draftId: emptyStoredDraftThread.draftId },
@@ -423,6 +443,10 @@ export function createNewThreadHandler(router: AnyRouter) {
       }
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);
+      if (options?.openInRoute !== true && isDashboardHome()) {
+        setDashboardPreviewDraftId(draftId);
+        return { draftId, threadId };
+      }
       await router.navigate({
         to: "/draft/$draftId",
         params: { draftId },

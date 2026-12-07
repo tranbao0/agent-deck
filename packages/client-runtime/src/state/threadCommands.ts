@@ -50,7 +50,9 @@ import {
   linkThreadIssue,
   respondToThreadApproval,
   respondToThreadUserInput,
+  dismissThreadNeedsReply,
   dismissThreadUserInput,
+  flagThreadNeedsReply,
   revertThreadCheckpoint,
   setThreadInteractionMode,
   setThreadRuntimeMode,
@@ -366,6 +368,18 @@ export function createThreadEnvironmentAtoms<R, E>(
     markUnread: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:mark-unread",
       execute: markThreadUnread,
+      scheduler,
+      concurrency,
+    }),
+    flagNeedsReply: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:flag-needs-reply",
+      execute: flagThreadNeedsReply,
+      scheduler,
+      concurrency,
+    }),
+    dismissNeedsReply: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:dismiss-needs-reply",
+      execute: dismissThreadNeedsReply,
       scheduler,
       concurrency,
     }),

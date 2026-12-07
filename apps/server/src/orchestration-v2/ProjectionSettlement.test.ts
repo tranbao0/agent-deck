@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  CommandId,
   EventId,
   MessageId,
   NodeId,
@@ -14,21 +15,47 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import * as EventSink from "./EventSink.ts";
+import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import { isAutoSettlementCandidate, resolveAutoSettlementAt } from "./ThreadSettlementService.ts";
 
 const layerSql = ProjectionStore.layer.pipe(
   Layer.provide(NodeCrypto.layerDigest),
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
+const layerOrchestrator = (() => {
+  const databaseLayer = SqlitePersistence.layerMemory;
+  const adapter = {
+    instanceId: ProviderInstanceId.make("codex"),
+    driver: ProviderDriverKind.make("codex"),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+    openSession: () => Effect.die("No provider process needed for settlement controls"),
+  } as ProviderAdapter.ProviderAdapterV2["Service"];
+  return Layer.mergeAll(
+    databaseLayer,
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(databaseLayer)),
+    ProviderReplayHarness.layerWithRegistry(
+      { name: "projection-settlement" },
+      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      { databaseLayer, runEffectWorker: false },
+    ),
+  );
+})();
 const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
 const old = DateTime.subtract(now, { days: 10 });
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -296,6 +323,126 @@ it.effect(
     }).pipe(Effect.provide(layerSql)),
 );
 
+it.effect(
+  "sql: settlement candidates carry needs-reply flags and user-authored reply timestamps",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const flaggedAt = DateTime.add(old, { days: 1 });
+      const afterFlag = DateTime.add(old, { days: 2 });
+      const baseFlag = {
+        flaggedAt,
+        flagSource: "user" as const,
+        flagNote: "Needs user answer",
+        dismissedAt: null,
+        dismissedMessageId: null,
+      };
+      const addUserMessage = (
+        threadId: ThreadId,
+        id: string,
+        createdBy: "user" | "agent",
+        at: DateTime.Utc,
+      ) =>
+        store.apply({
+          id: EventId.make(`event:settlement:nr:${id}`),
+          type: "message.updated",
+          threadId,
+          occurredAt: at,
+          payload: {
+            createdBy,
+            creationSource: createdBy === "user" ? "web" : "mcp",
+            id: MessageId.make(`message:settlement:nr:${id}`),
+            threadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            text: id,
+            attachments: [],
+            streaming: false,
+            createdAt: at,
+            updatedAt: at,
+          },
+        });
+
+      const activeFlagged = yield* createThread("nr-active", { needsReply: baseFlag });
+      const agentReplied = yield* createThread("nr-agent-msg", { needsReply: baseFlag });
+      yield* addUserMessage(agentReplied, "agent-msg", "agent", afterFlag);
+      const userReplied = yield* createThread("nr-user-reply", { needsReply: baseFlag });
+      yield* addUserMessage(userReplied, "user-reply", "user", afterFlag);
+      const dismissed = yield* createThread("nr-dismissed", {
+        needsReply: { ...baseFlag, dismissedAt: afterFlag },
+      });
+
+      const candidates = yield* store.getSettlementCandidates();
+      const shell = yield* store.getShellSnapshot({ location: "active" });
+      const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+
+      assert.equal(byId.get(activeFlagged)?.needsReply?.flagNote, "Needs user answer");
+      assert.strictEqual(byId.get(agentReplied)?.latestUserAuthoredMessageAt, null);
+      assert.equal(
+        DateTime.formatIso(byId.get(userReplied)!.latestUserAuthoredMessageAt!),
+        DateTime.formatIso(afterFlag),
+      );
+
+      const nowMs = DateTime.toEpochMillis(now);
+      assert.deepEqual(
+        new Set(
+          candidates
+            .filter((candidate) => isAutoSettlementCandidate(candidate, nowMs))
+            .map((candidate) => candidate.id),
+        ),
+        new Set([userReplied, dismissed]),
+      );
+      assert.deepEqual(
+        new Set(
+          shell.threads
+            .filter((thread) => isAutoSettlementCandidate(thread, nowMs))
+            .map((thread) => thread.id),
+        ),
+        new Set([userReplied, dismissed]),
+      );
+
+      const sql = yield* SqlClient.SqlClient;
+      const statements: Array<string> = [];
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          const end = span.end.bind(span);
+          span.end = (endTime, exit) => {
+            end(endTime, exit);
+            const query = span.attributes.get("db.query.text");
+            if (typeof query === "string") statements.push(query);
+          };
+          return span;
+        },
+      });
+      yield* store.getSettlementCandidates().pipe(Effect.withTracer(tracer));
+      const candidateQuery = statements.find((statement) =>
+        statement.includes("AS latest_user_authored_message_at"),
+      );
+      assert.isDefined(candidateQuery);
+      const planRows = yield* sql.unsafe<{
+        readonly id: number;
+        readonly parent: number;
+        readonly detail: string;
+      }>(`EXPLAIN QUERY PLAN ${candidateQuery}`);
+      const messageSubqueries = planRows
+        .filter((row) => row.parent === 0 && row.detail.includes("CORRELATED SCALAR SUBQUERY"))
+        .map((subquery) =>
+          planRows.filter((row) => row.parent === subquery.id).map((row) => row.detail),
+        )
+        .filter((details) =>
+          details.some((detail) =>
+            detail.includes("orchestration_v2_projection_messages_latest_user_idx"),
+          ),
+        );
+      assert.equal(messageSubqueries.length, 3);
+      for (const details of messageSubqueries) {
+        assert.isFalse(details.some((detail) => detail.includes("USE TEMP B-TREE")));
+      }
+    }).pipe(Effect.provide(layerSql)),
+);
+
 const pullRequestLink = (number: number) => ({
   host: "github.com",
   repository: "owner/repository",
@@ -520,4 +667,233 @@ it.effect("sql: a finished subagent waits for its active parent to hold the resu
     }
     assert.deepEqual(new Set(yield* ids()), new Set([parent, child]));
   }).pipe(Effect.provide(layerSql)),
+);
+
+it.effect(
+  "sql: mark-unread holds a thread across new runs until a forward visit clears markedUnreadAt",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("thread:settlement:mark-unread-round-trip");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-mark-unread-round-trip"),
+        threadId,
+        projectId: ProjectId.make("project:settlement"),
+        title: "Mark unread round trip",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const completeTurn = (label: string) =>
+        Effect.gen(function* () {
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`dispatch-${label}`),
+            threadId,
+            messageId: MessageId.make(`message-${label}`),
+            text: label,
+            attachments: [],
+            dispatchMode: { type: "defer_start" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* TestClock.adjust("1 second");
+          const completedAt = yield* DateTime.now;
+          const run = (yield* projections.getThreadProjection(threadId)).runs.at(-1)!;
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`event:complete-${label}`),
+                type: "run.updated",
+                threadId,
+                runId: run.id,
+                occurredAt: completedAt,
+                payload: {
+                  ...run,
+                  status: "completed",
+                  startedAt: completedAt,
+                  completedAt,
+                },
+              },
+            ],
+          });
+        });
+
+      const readCandidate = () =>
+        projections.getSettlementCandidates(threadId).pipe(Effect.map((rows) => rows[0]));
+
+      yield* completeTurn("turn-1");
+      yield* TestClock.adjust("1 second");
+      const markedAt = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.mark-unread",
+        commandId: CommandId.make("mark-unread-1"),
+        threadId,
+      });
+
+      yield* TestClock.adjust("8 days");
+      const afterEightDays = DateTime.toEpochMillis(yield* DateTime.now);
+      const markedCandidate = yield* readCandidate();
+      assert.isDefined(markedCandidate);
+      assert.deepEqual(markedCandidate.markedUnreadAt, markedAt);
+      assert.isFalse(isAutoSettlementCandidate(markedCandidate, afterEightDays));
+      assert.isNull(
+        resolveAutoSettlementAt({
+          thread: markedCandidate,
+          pullRequest: null,
+          nowMs: afterEightDays,
+          autoSettleAfterDays: 7,
+          autoSettleOnMerge: false,
+        }),
+      );
+
+      yield* completeTurn("turn-2");
+      yield* TestClock.adjust("8 days");
+      const afterSecondRun = DateTime.toEpochMillis(yield* DateTime.now);
+      const heldAfterNewRun = yield* readCandidate();
+      assert.isDefined(heldAfterNewRun);
+      assert.deepEqual(heldAfterNewRun.markedUnreadAt, markedAt);
+      assert.isFalse(isAutoSettlementCandidate(heldAfterNewRun, afterSecondRun));
+      assert.isNull(
+        resolveAutoSettlementAt({
+          thread: heldAfterNewRun,
+          pullRequest: null,
+          nowMs: afterSecondRun,
+          autoSettleAfterDays: 7,
+          autoSettleOnMerge: false,
+        }),
+      );
+
+      const currentVisit = (yield* projections.getThread(threadId)).lastVisitedAt!;
+      yield* orchestrator.dispatch({
+        type: "thread.visit",
+        commandId: CommandId.make("visit-opens-only"),
+        threadId,
+        visitedAt: DateTime.formatIso(currentVisit),
+        opened: true,
+      });
+      const afterOpensOnly = yield* readCandidate();
+      assert.isDefined(afterOpensOnly);
+      assert.deepEqual(afterOpensOnly.markedUnreadAt, markedAt);
+      assert.isFalse(isAutoSettlementCandidate(afterOpensOnly, afterSecondRun));
+
+      yield* orchestrator.dispatch({
+        type: "thread.visit",
+        commandId: CommandId.make("visit-forward"),
+        threadId,
+        visitedAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      const visitedCandidate = yield* readCandidate();
+      assert.isDefined(visitedCandidate);
+      assert.isNull(visitedCandidate.markedUnreadAt);
+      assert.isTrue(isAutoSettlementCandidate(visitedCandidate, afterSecondRun));
+      assert.isNotNull(
+        resolveAutoSettlementAt({
+          thread: visitedCandidate,
+          pullRequest: null,
+          nowMs: afterSecondRun,
+          autoSettleAfterDays: 7,
+          autoSettleOnMerge: false,
+        }),
+      );
+    }).pipe(Effect.provide(layerOrchestrator)),
+);
+
+it.effect(
+  "sql: mark-unread holds a thread even when the shell and candidate query pick different runs",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:settlement:held-queue-mark-unread");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-held-queue-mark-unread"),
+        threadId,
+        projectId: ProjectId.make("project:settlement"),
+        title: "Held queue mark unread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("dispatch-held-1"),
+        threadId,
+        messageId: MessageId.make("message-held-1"),
+        text: "First turn",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("dispatch-held-2"),
+        threadId,
+        messageId: MessageId.make("message-held-2"),
+        text: "Queued follow-up",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* TestClock.adjust("1 second");
+      yield* orchestrator.dispatch({
+        type: "thread.stop",
+        commandId: CommandId.make("stop-held-1"),
+        threadId,
+      });
+      yield* TestClock.adjust("1 second");
+      const markedAt = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.mark-unread",
+        commandId: CommandId.make("mark-unread-held-queue"),
+        threadId,
+      });
+
+      yield* TestClock.adjust("8 days");
+      const afterEightDays = DateTime.toEpochMillis(yield* DateTime.now);
+      const shell = yield* projections.getThreadShell(threadId);
+      const [candidate] = yield* projections.getSettlementCandidates(threadId);
+      assert.isNotNull(shell);
+      assert.isDefined(candidate);
+      assert.notEqual(shell.latestRunId, candidate.latestRunId);
+      assert.isNotNull(shell.latestRunCompletedAt);
+      assert.isNull(candidate.latestRunCompletedAt);
+      assert.deepEqual(candidate.markedUnreadAt, markedAt);
+      assert.isFalse(isAutoSettlementCandidate(candidate, afterEightDays));
+      assert.isNull(
+        resolveAutoSettlementAt({
+          thread: candidate,
+          pullRequest: null,
+          nowMs: afterEightDays,
+          autoSettleAfterDays: 7,
+          autoSettleOnMerge: false,
+        }),
+      );
+
+      yield* orchestrator.dispatch({
+        type: "thread.visit",
+        commandId: CommandId.make("visit-held-queue"),
+        threadId,
+        visitedAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      const [revisited] = yield* projections.getSettlementCandidates(threadId);
+      assert.isDefined(revisited);
+      assert.isNull(revisited.markedUnreadAt);
+      assert.isTrue(isAutoSettlementCandidate(revisited, afterEightDays));
+    }).pipe(Effect.provide(layerOrchestrator)),
 );

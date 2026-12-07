@@ -72,6 +72,60 @@ it.effect("upgrades an existing database on a read-write worker connection", () 
   );
 });
 
+it.effect(
+  "creates the latest-visible-message index on fresh and existing databases without rebuilding on restart",
+  () => {
+    const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-sqlite-visible-idx-"));
+    const freshDbPath = NodePath.join(tempDir, "fresh.sqlite");
+    const existingDbPath = NodePath.join(tempDir, "existing.sqlite");
+    const persistence = (dbPath: string) =>
+      SqlitePersistence.layerFromPath(dbPath).pipe(Layer.provide(NodeServices.layer));
+    const readIndexAndSchemaVersion = Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const indexes = yield* sql<{ readonly name: string }>`
+        SELECT name FROM sqlite_schema
+        WHERE type = 'index' AND name = 'orchestration_v2_projection_messages_latest_visible_idx'
+      `;
+      const [schema] = yield* sql<{ readonly schema_version: number }>`PRAGMA schema_version;`;
+      return { hasIndex: indexes.length === 1, schemaVersion: schema?.schema_version };
+    });
+
+    return Effect.gen(function* () {
+      // Fresh database gets the index on first start and keeps the same schema_version on restart.
+      const freshFirst = yield* readIndexAndSchemaVersion.pipe(
+        Effect.provide(persistence(freshDbPath)),
+      );
+      assert.isTrue(freshFirst.hasIndex);
+      const freshSecond = yield* readIndexAndSchemaVersion.pipe(
+        Effect.provide(persistence(freshDbPath)),
+      );
+      assert.isTrue(freshSecond.hasIndex);
+      assert.equal(freshSecond.schemaVersion, freshFirst.schemaVersion);
+
+      // Existing database with all migrations already applied gains the index on next start.
+      yield* runMigrations().pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: existingDbPath })),
+      );
+      const beforeStart = yield* readIndexAndSchemaVersion.pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: existingDbPath })),
+      );
+      assert.isFalse(beforeStart.hasIndex);
+
+      const existingFirst = yield* readIndexAndSchemaVersion.pipe(
+        Effect.provide(persistence(existingDbPath)),
+      );
+      assert.isTrue(existingFirst.hasIndex);
+      const existingSecond = yield* readIndexAndSchemaVersion.pipe(
+        Effect.provide(persistence(existingDbPath)),
+      );
+      assert.isTrue(existingSecond.hasIndex);
+      assert.equal(existingSecond.schemaVersion, existingFirst.schemaVersion);
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true }))),
+    );
+  },
+);
+
 const ownT3Home = Effect.fn(function* () {
   const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
   // An empty home, so no boot service installed on this machine is read.

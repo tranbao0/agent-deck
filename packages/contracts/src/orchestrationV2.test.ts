@@ -5,6 +5,8 @@ import * as Schema from "effect/Schema";
 import {
   EnvironmentId,
   NodeId,
+  ProjectId,
+  ProviderInstanceId,
   RunAttemptId,
   RunId,
   ScheduledTaskId,
@@ -12,7 +14,9 @@ import {
   TrimmedNonEmptyString,
 } from "./index.ts";
 import {
+  applyOrchestrationV2ThreadVisit,
   latestProviderTurnForAttempt,
+  type OrchestrationV2AppThread,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
@@ -608,5 +612,67 @@ describe("withMessageSenderNote", () => {
     [{ createdBy: "user", creationSource: "web" }, "Hi", "Hi"],
   ] as const)("labels %j's message %j for the provider", (message, text, expected) => {
     expect(withMessageSenderNote(message, text)).toBe(expected);
+  });
+});
+
+describe("applyOrchestrationV2ThreadVisit", () => {
+  const baseThread = (
+    overrides: Partial<OrchestrationV2AppThread> = {},
+  ): OrchestrationV2AppThread => ({
+    createdBy: "user",
+    creationSource: "web",
+    id: ThreadId.make("thread-visit-1"),
+    projectId: ProjectId.make("project-1"),
+    title: TrimmedNonEmptyString.make("Thread"),
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: ThreadId.make("thread-visit-1"),
+    },
+    forkedFrom: null,
+    createdAt: now,
+    updatedAt: now,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: now,
+    deletedAt: null,
+    ...overrides,
+  });
+
+  it("clears markedUnreadAt on a forward visit and keeps it on an opens-only visit", () => {
+    const markedAt = DateTime.add(now, { minutes: 1 });
+    const marked = baseThread({ markedUnreadAt: markedAt });
+    const opens = { openedAt: DateTime.toEpochMillis(markedAt), score: 1, picks: [] };
+
+    const opensOnly = applyOrchestrationV2ThreadVisit(marked, {
+      lastVisitedAt: DateTime.makeUnsafe(DateTime.toEpochMillis(now)),
+      opens,
+    });
+    expect(opensOnly.markedUnreadAt).toEqual(markedAt);
+    expect(opensOnly.opens).toEqual(opens);
+
+    const movedForward = applyOrchestrationV2ThreadVisit(marked, {
+      lastVisitedAt: DateTime.add(now, { minutes: 2 }),
+    });
+    expect(movedForward.markedUnreadAt).toBeNull();
+
+    const fromNull = applyOrchestrationV2ThreadVisit(
+      baseThread({ lastVisitedAt: null, markedUnreadAt: markedAt }),
+      { lastVisitedAt: markedAt },
+    );
+    expect(fromNull.markedUnreadAt).toBeNull();
+
+    const unmarked = applyOrchestrationV2ThreadVisit(baseThread(), {
+      lastVisitedAt: DateTime.add(now, { minutes: 2 }),
+    });
+    expect("markedUnreadAt" in unmarked).toBe(false);
   });
 });

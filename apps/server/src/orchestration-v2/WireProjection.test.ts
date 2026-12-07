@@ -5,12 +5,17 @@ import {
   MessageId,
   ContextHandoffId,
   ProviderThreadId,
+  ProviderTurnId,
   NodeId,
   EventId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
+  RunAttemptId,
   ThreadId,
   TurnItemId,
+  type ModelSelection,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
@@ -18,9 +23,13 @@ import {
   OrchestrationV2TurnItemJson,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { coalesceLiveUpdatedEvents } from "./ThreadLiveEventCoalescer.ts";
 import {
   makeLiveBodyDeduper,
@@ -28,6 +37,7 @@ import {
   projectTurnItemForDetail,
   projectDomainEventForWire,
 } from "./WireProjection.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import { threadShellFromProjection } from "./ProjectionStore.ts";
 
 const decodeTurnItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
@@ -132,7 +142,8 @@ describe("orchestration V2 wire projection", () => {
 
     const shell = threadShellFromProjection(projection);
 
-    expect(shell.latestVisibleMessage).toBeNull();
+    expect(shell.latestVisibleMessage).not.toBeNull();
+    expect(shell.latestVisibleMessage!.text.length).toBeLessThanOrEqual(360);
     expect(JSON.stringify(shell).length).toBeLessThan(2_000);
   });
 
@@ -441,5 +452,248 @@ describe("live body deduper", () => {
   it("ships a reply whole when its message arrives after it", () => {
     const first = reply(1, "a");
     expect([first, message(2, "a")].map(makeLiveBodyDeduper())[0]).toBe(first);
+  });
+});
+
+describe("thread shell contextUsage projection", () => {
+  const ts = (m: number) => DateTime.makeUnsafe(`2026-11-28T10:0${m}:00.000Z`);
+  const [t0, t1, t2] = [ts(0), ts(1), ts(2)];
+  const baseId = ThreadId.make("thread-context-usage");
+  const projectId = ProjectId.make("project:context-sql");
+  const u = (usedTokens: number, maxTokens: number) => ({ usedTokens, maxTokens });
+  const tu = (usedTokens: number, m: number, extra = {}) => ({
+    usedTokens,
+    maxTokens: 272_000,
+    updatedAt: `2026-11-28T10:0${m}:00.000Z`,
+    ...extra,
+  });
+  const makeThread = (
+    id: ThreadId,
+    provider: string,
+    model: string,
+    active: ProviderThreadId | null = null,
+  ) => {
+    const providerInstanceId = ProviderInstanceId.make(provider);
+    const modelSelection: ModelSelection = { instanceId: providerInstanceId, model };
+    return {
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+      id,
+      projectId,
+      title: `Thread ${id}`,
+      providerInstanceId,
+      modelSelection,
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: active,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+      forkedFrom: null,
+      createdAt: t0,
+      updatedAt: t0,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+    };
+  };
+  const makePt = (
+    id: ProviderThreadId,
+    provider: string,
+    contextUsage: { usedTokens: number; maxTokens: number } | null,
+    extra: Record<string, unknown> = {},
+  ) =>
+    ({
+      id,
+      providerSessionId: ProviderSessionId.make(`ps:${id}`),
+      providerInstanceId: ProviderInstanceId.make(provider),
+      driver: ProviderDriverKind.make(provider),
+      appThreadId: baseId,
+      ownerNodeId: null,
+      nativeThreadRef: null,
+      nativeConversationHeadRef: null,
+      status: "active",
+      firstRunOrdinal: 1,
+      lastRunOrdinal: 1,
+      handoffIds: [],
+      forkedFrom: null,
+      contextUsage,
+      createdAt: t0,
+      updatedAt: t0,
+      ...extra,
+    }) as unknown as OrchestrationV2ThreadProjection["providerThreads"][number];
+  const makeTurn = (
+    id: string,
+    providerThreadId: ProviderThreadId,
+    ordinal: number,
+    tokenUsage: Record<string, unknown>,
+    at = t1,
+  ) =>
+    ({
+      id: ProviderTurnId.make(id),
+      providerThreadId,
+      nodeId: NodeId.make(`node:${id}`),
+      runAttemptId: RunAttemptId.make(`attempt:${id}`),
+      nativeTurnRef: null,
+      ordinal,
+      status: "completed",
+      startedAt: at,
+      completedAt: at,
+      tokenUsage,
+    }) as unknown as OrchestrationV2ThreadProjection["providerTurns"][number];
+  const makeProj = (
+    active: ProviderThreadId | null,
+    providerThreads: OrchestrationV2ThreadProjection["providerThreads"],
+    providerTurns: OrchestrationV2ThreadProjection["providerTurns"] = [],
+  ) =>
+    ({
+      thread: makeThread(baseId, "codex", "gpt-5.4", active),
+      runs: [],
+      attempts: [],
+      runtimeRequests: [],
+      messages: [],
+      providerSessions: [],
+      providerThreads,
+      providerTurns,
+      turnItems: [],
+      visibleTurnItems: [],
+      plans: [],
+      updatedAt: t0,
+    }) as unknown as OrchestrationV2ThreadProjection;
+
+  it("projects active provider thread contextUsage and ignores retired provider threads", () => {
+    const active = ProviderThreadId.make("pt-active");
+    const pts = [
+      makePt(ProviderThreadId.make("pt-retired"), "claudeAgent", u(240_000, 200_000)),
+      makePt(active, "antigravity", u(48_000, 1_000_000)),
+    ];
+    expect(threadShellFromProjection(makeProj(active, pts)).contextUsage).toEqual(
+      u(48_000, 1_000_000),
+    );
+  });
+
+  it("falls back to the latest active-provider turn tokenUsage for Codex and isolates retired turns", () => {
+    const retired = ProviderThreadId.make("pt-old-codex");
+    const active = ProviderThreadId.make("pt-new-codex");
+    const pts = [
+      makePt(retired, "claudeAgent", u(195_000, 200_000)),
+      makePt(active, "codex", null),
+    ];
+    const turns = [
+      makeTurn("turn-retired", retired, 1, tu(250_000, 5)),
+      makeTurn("turn-active-1", active, 1, tu(64_000, 1)),
+      makeTurn(
+        "turn-active-2",
+        active,
+        2,
+        tu(142_000, 3, { inputTokens: 140_000, outputTokens: 2_000 }),
+      ),
+    ];
+    expect(threadShellFromProjection(makeProj(active, pts, turns)).contextUsage).toEqual({
+      usedTokens: 142_000,
+      maxTokens: 272_000,
+      inputTokens: 140_000,
+      outputTokens: 2_000,
+    });
+  });
+
+  it("returns null contextUsage when activeProviderThreadId is null even if retired threads have usage", () => {
+    const retired = ProviderThreadId.make("pt-retired-only");
+    const proj = makeProj(
+      null,
+      [makePt(retired, "claudeAgent", u(180_000, 200_000))],
+      [
+        makeTurn("turn-retired-only", retired, 1, {
+          ...u(180_000, 200_000),
+          updatedAt: "2026-11-28T10:02:00.000Z",
+        }),
+      ],
+    );
+    expect(threadShellFromProjection(proj).contextUsage).toBeNull();
+  });
+
+  const testLayer = ProjectionStore.layer.pipe(
+    Layer.provide(NodeCrypto.layerDigest),
+    Layer.provide(SqlitePersistence.layerMemory),
+  );
+
+  it.layer(testLayer)("SQLite shell snapshot contextUsage", (itSql) => {
+    itSql.effect(
+      "projects provider-thread contextUsage and Codex turn tokenUsage fallback without retired leaks",
+      () =>
+        Effect.gen(function* () {
+          const store = yield* ProjectionStore.ProjectionStoreV2;
+          const codexId = ThreadId.make("thread:codex-sql");
+          const claudeId = ThreadId.make("thread:claude-sql");
+          const codexPt = ProviderThreadId.make("pt:active-codex");
+          let seq = 0;
+          const send = (
+            type: OrchestrationV2DomainEvent["type"],
+            threadId: ThreadId,
+            occurredAt: DateTime.Utc,
+            payload: unknown,
+          ) =>
+            store.apply({
+              id: EventId.make(`ev:${++seq}`),
+              type,
+              threadId,
+              occurredAt,
+              payload,
+            } as OrchestrationV2DomainEvent);
+
+          yield* send("thread.created", codexId, t0, makeThread(codexId, "codex", "gpt-5.4"));
+          const retiredPt = makePt(
+            ProviderThreadId.make("pt:retired-claude"),
+            "claudeAgent",
+            u(210_000, 200_000),
+            { appThreadId: codexId, status: "closed" },
+          );
+          const activeCodex = makePt(codexPt, "codex", null, {
+            appThreadId: codexId,
+            firstRunOrdinal: 2,
+            lastRunOrdinal: 2,
+            createdAt: t1,
+            updatedAt: t1,
+          });
+          yield* send("provider-thread.updated", codexId, t0, retiredPt);
+          yield* send("provider-thread.updated", codexId, t1, activeCodex);
+          yield* send(
+            "provider-turn.updated",
+            codexId,
+            t1,
+            makeTurn("codex-1", codexPt, 1, tu(55_000, 1), t1),
+          );
+          yield* send(
+            "provider-turn.updated",
+            codexId,
+            t2,
+            makeTurn("codex-2", codexPt, 2, tu(168_000, 2), t2),
+          );
+          yield* send(
+            "thread.created",
+            claudeId,
+            t0,
+            makeThread(claudeId, "claudeAgent", "claude-sonnet-4-6"),
+          );
+          const activeClaude = makePt(
+            ProviderThreadId.make("pt:active-claude"),
+            "claudeAgent",
+            u(120_000, 200_000),
+            { appThreadId: claudeId, createdAt: t1, updatedAt: t1 },
+          );
+          yield* send("provider-thread.updated", claudeId, t1, activeClaude);
+
+          const snap = yield* store.getShellSnapshot();
+          expect(snap.threads.find((t) => t.id === codexId)?.contextUsage).toEqual(
+            u(168_000, 272_000),
+          );
+          expect((yield* store.getThreadShell(codexId))?.contextUsage).toEqual(u(168_000, 272_000));
+          expect(snap.threads.find((t) => t.id === claudeId)?.contextUsage).toEqual(
+            u(120_000, 200_000),
+          );
+        }),
+    );
   });
 });

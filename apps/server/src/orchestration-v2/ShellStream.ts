@@ -761,6 +761,34 @@ export function shellStreamItemsFromResumeSnapshot(input: {
 const sameThreadShell = Schema.toEquivalence(ThreadShellSchema);
 
 const UNCHANGED_THREAD_SHELL_RESEND_MS = 5_000;
+const STREAMING_PREVIEW_THROTTLE_MS = 1_000;
+
+function isLivePreviewOnlyDelta(
+  previous: OrchestrationV2ThreadShell,
+  next: OrchestrationV2ThreadShell,
+): boolean {
+  if (previous.status !== "running" || next.status !== "running") return false;
+  const prevMsg = previous.latestVisibleMessage;
+  const nextMsg = next.latestVisibleMessage;
+  if (
+    prevMsg !== null &&
+    nextMsg !== null &&
+    (prevMsg.id !== nextMsg.id || prevMsg.role !== nextMsg.role)
+  ) {
+    return false;
+  }
+  if ((prevMsg === null) !== (nextMsg === null)) return false;
+  const { contextUsage: _nextUsage, ...nextRest } = next;
+  const { contextUsage: _prevUsage, ...prevRest } = previous;
+  return sameThreadShell(
+    {
+      ...nextRest,
+      updatedAt: previous.updatedAt,
+      latestVisibleMessage: previous.latestVisibleMessage,
+    },
+    prevRest,
+  );
+}
 
 /** Resend unchanged shells after UNCHANGED_THREAD_SHELL_RESEND_MS so skipped deltas cannot leave resume cursors behind. */
 export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamItem, E, R>(
@@ -780,16 +808,23 @@ export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamIt
           }
           if (item.kind !== "thread.updated") return true;
           const previous = lastSent.get(item.thread.id);
-          if (
-            previous !== undefined &&
-            !("acknowledgesCommand" in item) &&
-            now - previous.sentAt < UNCHANGED_THREAD_SHELL_RESEND_MS &&
-            sameThreadShell(
-              { ...item.thread, updatedAt: previous.thread.updatedAt },
-              previous.thread,
-            )
-          ) {
-            return false;
+          if (previous !== undefined && !("acknowledgesCommand" in item)) {
+            const elapsed = now - previous.sentAt;
+            if (
+              elapsed < UNCHANGED_THREAD_SHELL_RESEND_MS &&
+              sameThreadShell(
+                { ...item.thread, updatedAt: previous.thread.updatedAt },
+                previous.thread,
+              )
+            ) {
+              return false;
+            }
+            if (
+              elapsed < STREAMING_PREVIEW_THROTTLE_MS &&
+              isLivePreviewOnlyDelta(previous.thread, item.thread)
+            ) {
+              return false;
+            }
           }
           lastSent.set(item.thread.id, { thread: item.thread, sentAt: now });
           return true;

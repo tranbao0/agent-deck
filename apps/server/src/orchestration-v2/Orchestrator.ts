@@ -711,6 +711,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.tool-overrides.set":
     case "thread.visit":
     case "thread.mark-unread":
+    case "thread.needs-reply.flag":
+    case "thread.needs-reply.dismiss":
     case "thread.metadata.update":
     case "thread.pull-request.link":
     case "thread.pull-request.unlink":
@@ -4698,6 +4700,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.tool-overrides.set"
           | "thread.active.reorder"
           | "thread.mark-unread"
+          | "thread.needs-reply.flag"
+          | "thread.needs-reply.dismiss"
           | "thread.metadata.update"
           | "thread.workspace.move"
           | "thread.pull-request.link"
@@ -5401,6 +5405,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             activeOrderKey: null,
             snoozedUntil: null,
             snoozedAt: null,
+            ...(thread.needsReply?.flaggedAt != null
+              ? {
+                  needsReply: {
+                    ...thread.needsReply,
+                    flaggedAt: null,
+                    flagSource: null,
+                    flagNote: null,
+                  },
+                }
+              : {}),
             updatedAt:
               alreadySettled && thread.snoozedUntil == null && thread.snoozedAt == null
                 ? thread.updatedAt
@@ -5513,6 +5527,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             lastVisitedAt: markUnreadVisitedAt,
+            markedUnreadAt: now,
             ...(snoozeExpired
               ? { snoozedUntil: null, snoozedAt: null, lastSnoozeWakeAt: thread.snoozedUntil }
               : {}),
@@ -5525,6 +5540,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             worktreePath: command.worktreePath,
             ...(workspaceChanged ? { branch: null, branchPullRequest: null, updatedAt: now } : {}),
           };
+        case "thread.needs-reply.flag": {
+          return {
+            ...thread,
+            needsReply: {
+              flaggedAt: now,
+              flagSource: command.source ?? "user",
+              flagNote: command.note ?? null,
+              dismissedAt: null,
+              dismissedMessageId: null,
+            },
+          };
+        }
+        case "thread.needs-reply.dismiss": {
+          return {
+            ...thread,
+            needsReply: {
+              flaggedAt: null,
+              flagSource: null,
+              flagNote: null,
+              dismissedAt: now,
+              dismissedMessageId: command.messageId ?? null,
+            },
+          };
+        }
         case "thread.metadata.update": {
           const previousRecovery =
             thread.limitRecovery?.runId === command.limitRecovery?.runId &&
@@ -6036,6 +6075,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.tool-overrides-updated" as const;
         case "thread.mark-unread":
           return "thread.marked-unread" as const;
+        case "thread.needs-reply.flag":
+          return "thread.needs-reply-flagged" as const;
+        case "thread.needs-reply.dismiss":
+          return "thread.needs-reply-dismissed" as const;
         case "thread.workspace.move":
         case "thread.metadata.update":
         case "thread.title.regeneration.complete":
@@ -17200,6 +17243,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.tag.set":
       case "thread.tool-overrides.set":
       case "thread.mark-unread":
+      case "thread.needs-reply.flag":
+      case "thread.needs-reply.dismiss":
       case "thread.pull-request.link":
       case "thread.pull-request.unlink":
       case "thread.pull-request-link.sync":

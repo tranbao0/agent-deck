@@ -3,9 +3,14 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../env";
+import { useWorkspaceHomeMode } from "../dashboard/dashboardPreferences";
+
+const DashboardPage = lazy(() =>
+  import("../dashboard/DashboardPage").then((m) => ({ default: m.DashboardPage })),
+);
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
@@ -25,10 +30,19 @@ import { useEnvironments } from "../state/environments";
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
+  const workspaceHomeMode = useWorkspaceHomeMode();
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
     if (environments.length === 0) return <HostedEmptyState />;
+  }
+
+  if (workspaceHomeMode === "dashboard") {
+    return (
+      <Suspense fallback={null}>
+        <DashboardPage />
+      </Suspense>
+    );
   }
 
   return <IndexDraftLanding />;
