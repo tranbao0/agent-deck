@@ -26,23 +26,7 @@ import {
 } from "@t3tools/shared/filePreview";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
-import {
-  normalizeLineBreaks,
-  VirtualizedFile,
-  type File as FileInstance,
-  type FileContents,
-  type PostRenderPhase,
-  type SelectedLineRange,
-} from "@pierre/diffs";
-import {
-  Editor,
-  type EditorChangeEvent,
-  type EditorFactory,
-  type EditorOptions,
-} from "@pierre/diffs/edit";
-import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
-import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
-import { useEditableAfterHighlight } from "./useEditableAfterHighlight";
+import { VirtualizedFile, type File as FileInstance, type PostRenderPhase } from "@pierre/diffs";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import {
   isAtomCommandInterrupted,
@@ -74,9 +58,7 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
-import { useDiffThemeName } from "~/lib/diffRendering";
 import { observeResize } from "~/lib/observeResize";
-import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import type { ChatFileAttachment } from "~/types";
@@ -84,8 +66,7 @@ import { isHostPath } from "@t3tools/shared/path";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
-import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
+import { type DraftId } from "~/composerDraftStore";
 import { assetEnvironment } from "~/state/assets";
 import { useFileDownload } from "./useFileDownload";
 import { usePreviewAvailable } from "~/browser/previewRuntime";
@@ -111,19 +92,7 @@ import { ChunkedMarkdown } from "./ChunkedMarkdown";
 import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import {
-  type FileCommentAnnotationEntry,
-  type FileCommentAnnotationGroup,
-  type FileCommentLineAnnotation,
-  formatFileCommentRange,
-  nextFileCommentId,
-  normalizeFileCommentRange,
-  remapFileCommentAnnotations,
-  promptFileCommentEntries,
-} from "./fileCommentAnnotations";
-import { installFileEditorDismissal } from "./fileEditorDismissal";
-import {
   FILE_LINK_REVEAL_ATTRIBUTE,
-  FILE_LINK_REVEAL_UNSAFE_CSS,
   FILE_SURFACE_SUBHEADER_CLASS,
   FileSurfaceAction,
   FileSurfaceFailure,
@@ -133,7 +102,6 @@ import SourceFilePreview from "./ReadOnlySourcePreview";
 import LargeFilePreview from "./LargeFilePreview";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
 import { resolveCenteredFileLineScrollTop } from "./fileLineReveal";
-import { DiffCommentAnnotation } from "../diffs/DiffCommentAnnotation";
 import { projectFileCacheKey } from "./fileContentRevision";
 import {
   filePreviewReadErrorMessage,
@@ -143,15 +111,23 @@ import {
   workspaceAssetResource,
 } from "./filePreviewMode";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
-import { changeFileSaveSession, useFileSaveSession } from "./fileSaveSessions";
+import {
+  changeFileSaveSession,
+  useFileSaveSession,
+  type FilePendingListener,
+  type FileSaveTarget,
+} from "./fileSaveSessions";
+import type { FileEditorHandle, MonacoEditorViewState } from "./monaco/MonacoFileEditor";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import {
   getOptimisticProjectFileQueryData,
-  getProjectFileContents,
   getProjectFileQueryAtom,
   setProjectFileQueryData,
   useProjectFileQuery,
 } from "./projectFilesQueryState";
+
+const MonacoFileEditor = lazy(() => import("./monaco/MonacoFileEditor"));
+const editorViewStates = createPositionMemory<MonacoEditorViewState>();
 
 const NO_FILE_REVISION_ATOM = Atom.make(null);
 
@@ -885,336 +861,6 @@ function useFileLineReveal(
   };
 }
 
-const EMPTY_REVIEW_COMMENTS: ReadonlyArray<ReviewCommentContext> = [];
-
-const createFileEditor: EditorFactory<FileCommentAnnotationGroup, undefined> = (
-  editorType,
-  options,
-  editStateKey,
-) => new Editor(editorType, options, editStateKey);
-type FileEditor = Editor<"file", FileCommentAnnotationGroup, undefined>;
-
-function editableFileContents(
-  environmentId: EnvironmentId,
-  cwd: string,
-  relativePath: string,
-  contents: string,
-): FileContents {
-  return {
-    name: relativePath,
-    contents,
-    cacheKey: `editor:${environmentId}:${projectFileCacheKey(cwd, relativePath, contents)}`,
-  };
-}
-
-interface EditableFileSurfaceProps {
-  environmentId: EnvironmentId;
-  projectId?: ProjectId | undefined;
-  cwd: string;
-  relativePath: string;
-  composerDraftTarget: ScopedThreadRef | DraftId;
-  contents: string;
-  resolvedTheme: "light" | "dark";
-  revealRequestId: number;
-  wordWrap: boolean;
-  onPostRender: FilePostRender;
-  onPendingChange: (relativePath: string, pending: boolean) => void;
-  onEditorChange: (editor: FileEditor | null) => void;
-}
-
-interface FileSelectionOverride {
-  revealRequestId: number;
-  range: SelectedLineRange | null;
-}
-
-function EditableFileSurface({
-  environmentId,
-  projectId,
-  cwd,
-  relativePath,
-  composerDraftTarget,
-  contents,
-  resolvedTheme,
-  revealRequestId,
-  wordWrap,
-  onPostRender,
-  onPendingChange,
-  onEditorChange,
-}: EditableFileSurfaceProps) {
-  const diffThemeName = useDiffThemeName(resolvedTheme);
-  const messages = useMessages();
-  const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
-  const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
-  const promptCommentIds = new Set(
-    useComposerDraftStore(
-      (store) =>
-        store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS,
-    ).map((comment) => comment.id),
-  );
-  const [lineAnnotations, setLineAnnotations] = useState<FileCommentLineAnnotation[]>([]);
-  const [selectionOverride, setSelectionOverride] = useState<FileSelectionOverride | null>(null);
-  const selectedRange =
-    selectionOverride?.revealRequestId === revealRequestId ? selectionOverride.range : null;
-  const setSelectedRange = (range: SelectedLineRange | null) => {
-    setSelectionOverride({ revealRequestId, range });
-  };
-  const surfaceRef = useRef<HTMLDivElement>(null);
-  const selectionFrameRef = useRef<number | null>(null);
-  const saveTarget = { environmentId, cwd, relativePath };
-  useFileSaveSession(saveTarget, onPendingChange);
-  // Retain file identity for echoed editor changes; only external changes replace the editor's draft.
-  const [externalFile, setExternalFile] = useState(() =>
-    editableFileContents(environmentId, cwd, relativePath, contents),
-  );
-  const [editedContents, setEditedContents] = useState<string | null>(null);
-  if (contents !== (editedContents ?? externalFile.contents)) {
-    setExternalFile(editableFileContents(environmentId, cwd, relativePath, contents));
-    setEditedContents(null);
-  }
-  const { ready: editable, onPostRender: onEditablePostRender } =
-    useEditableAfterHighlight(externalFile);
-  const editorRef = useRef<FileEditor | null>(null);
-  const editorOptions: EditorOptions<"file", FileCommentAnnotationGroup, undefined> = {
-    onAttach: (editor) => {
-      editorRef.current = editor;
-      onEditorChange(editor);
-    },
-    onComplete: () => {
-      editorRef.current = null;
-      onEditorChange(null);
-    },
-  };
-
-  const handleEditChange = ({
-    file,
-    editor,
-    lineAnnotations: nextLineAnnotations,
-  }: EditorChangeEvent<"file", FileCommentAnnotationGroup, undefined>) => {
-    // The editor echoes a file reloaded from disk with one line ending for the whole file, so a
-    // mixed-EOL file is not an edit. It applies the reload as an undoable edit; undoing it would
-    // autosave the earlier contents over the file on disk, so the reload starts a new history.
-    if (
-      editedContents === null &&
-      normalizeLineBreaks(file.contents) === normalizeLineBreaks(externalFile.contents)
-    ) {
-      editor.getEditState()?.document?.clearHistory();
-      return;
-    }
-    if (file.contents === getProjectFileContents(environmentId, cwd, relativePath)) return;
-    setEditedContents(file.contents);
-    setProjectFileQueryData(environmentId, cwd, relativePath, file.contents);
-    changeFileSaveSession(saveTarget, file.contents);
-    if (!nextLineAnnotations) return;
-    const remapped = remapFileCommentAnnotations(nextLineAnnotations);
-    // The editor hands back the array it was given until an edit moves an annotation.
-    setLineAnnotations((current) => (current === nextLineAnnotations ? current : remapped));
-    for (const annotation of remapped) {
-      for (const entry of annotation.metadata.entries) {
-        if (entry.kind !== "comment" || !promptCommentIds.has(entry.id)) continue;
-        addReviewComment(
-          composerDraftTarget,
-          buildFileReviewComment({
-            id: entry.id,
-            filePath: relativePath,
-            startLine: entry.startLine,
-            endLine: entry.endLine,
-            text: entry.text,
-            contents: file.contents,
-          }),
-        );
-      }
-    }
-  };
-
-  const removeAnnotationEntry = (entryId: string) => {
-    setSelectedRange(null);
-    removeReviewComment(composerDraftTarget, entryId);
-    setLineAnnotations((current) => {
-      return current.flatMap((annotation) => {
-        const entries = annotation.metadata.entries.filter((entry) => entry.id !== entryId);
-        return entries.length > 0 ? [{ ...annotation, metadata: { entries } }] : [];
-      });
-    });
-  };
-
-  const submitAnnotationEntry = (entryId: string, text: string) => {
-    setSelectedRange(null);
-    const entry = lineAnnotations
-      .flatMap((annotation) => annotation.metadata.entries)
-      .find((candidate) => candidate.id === entryId);
-    if (entry) {
-      addReviewComment(
-        composerDraftTarget,
-        buildFileReviewComment({
-          id: entry.id,
-          filePath: relativePath,
-          startLine: entry.startLine,
-          endLine: entry.endLine,
-          text,
-          contents,
-        }),
-      );
-    }
-    setLineAnnotations((current) =>
-      current.map((annotation) => ({
-        ...annotation,
-        metadata: {
-          entries: annotation.metadata.entries.map((annotationEntry) =>
-            annotationEntry.id === entryId
-              ? { ...annotationEntry, kind: "comment", text }
-              : annotationEntry,
-          ),
-        },
-      })),
-    );
-  };
-
-  const beginComment = (range: SelectedLineRange) => {
-    editorRef.current?.setSelections([]);
-    editorRef.current?.blur();
-    const { startLine, endLine } = normalizeFileCommentRange(range);
-    const draftEntry: FileCommentAnnotationEntry = {
-      id: nextFileCommentId(),
-      kind: "draft",
-      startLine,
-      endLine,
-      text: "",
-    };
-    setLineAnnotations((current) => {
-      const withoutDraft = current.flatMap((annotation) => {
-        const entries = annotation.metadata.entries.filter((entry) => entry.kind !== "draft");
-        return entries.length > 0 ? [{ ...annotation, metadata: { entries } }] : [];
-      });
-      const existingIndex = withoutDraft.findIndex(
-        (annotation) => annotation.lineNumber === endLine,
-      );
-      if (existingIndex < 0) {
-        return [
-          ...withoutDraft,
-          {
-            lineNumber: endLine,
-            metadata: { entries: [draftEntry] },
-          },
-        ];
-      }
-      return withoutDraft.map((annotation, index) =>
-        index === existingIndex
-          ? {
-              ...annotation,
-              metadata: { entries: [...annotation.metadata.entries, draftEntry] },
-            }
-          : annotation,
-      );
-    });
-  };
-  const hasOpenCommentForm = lineAnnotations.some((annotation) =>
-    annotation.metadata.entries.some((entry) => entry.kind === "draft"),
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs selection dismissal listeners on the editor surface DOM node
-  useEffect(() => {
-    const root = surfaceRef.current;
-    if (!root) return;
-    return installFileEditorDismissal({
-      root,
-      editor: { setSelections: (selections) => editorRef.current?.setSelections(selections) },
-      isBlocked: () => hasOpenCommentForm,
-      onDismiss: () => setSelectedRange(null),
-    });
-  }, [hasOpenCommentForm, setSelectedRange]);
-  const handleLineSelectionEnd = (range: SelectedLineRange | null) => {
-    setSelectedRange(range);
-    if (range) {
-      beginComment(range);
-    }
-  };
-
-  const handlePostRender: FilePostRender = (fileContainer, instance, phase) => {
-    onPostRender(fileContainer, instance, phase);
-    onEditablePostRender(instance.file, phase);
-
-    if (selectionFrameRef.current !== null) {
-      cancelAnimationFrame(selectionFrameRef.current);
-      selectionFrameRef.current = null;
-    }
-    if (phase === "unmount") return;
-
-    selectionFrameRef.current = requestAnimationFrame(() => {
-      selectionFrameRef.current = null;
-      if (!fileContainer.isConnected) return;
-      instance.setSelectedLines(selectedRange, { notify: false });
-    });
-  };
-
-  return (
-    <EditProvider createEditor={createFileEditor}>
-      <div ref={surfaceRef} className="flex min-h-0 flex-1">
-        <Virtualizer
-          className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
-          config={{
-            overscrollSize: 600,
-            intersectionObserverMargin: 1200,
-          }}
-        >
-          <File<FileCommentAnnotationGroup>
-            file={externalFile}
-            edit={editable}
-            editorOptions={editorOptions}
-            onEditChange={handleEditChange}
-            options={{
-              disableFileHeader: true,
-              enableGutterUtility: !hasOpenCommentForm,
-              enableLineSelection: !hasOpenCommentForm,
-              onGutterUtilityClick: setSelectedRange,
-              onLineSelectionChange: setSelectedRange,
-              onLineSelectionEnd: handleLineSelectionEnd,
-              overflow: wordWrap ? "wrap" : "scroll",
-              theme: diffThemeName,
-              preferredHighlighter: PREFERRED_HIGHLIGHTER,
-              themeType: resolvedTheme,
-              unsafeCSS: FILE_LINK_REVEAL_UNSAFE_CSS,
-              onPostRender: handlePostRender,
-            }}
-            selectedLines={selectedRange}
-            lineAnnotations={lineAnnotations}
-            renderAnnotation={(annotation) => {
-              // Sent comments stay annotated so a failed send can restore them at remapped lines.
-              const entries = promptFileCommentEntries(
-                annotation.metadata.entries,
-                promptCommentIds,
-              );
-              if (entries.length === 0) return null;
-              return (
-                <div className="py-1">
-                  {entries.map((entry) => (
-                    <DiffCommentAnnotation
-                      key={entry.id}
-                      environmentId={environmentId}
-                      projectId={projectId}
-                      ownerKey={JSON.stringify([
-                        environmentId,
-                        composerDraftTarget,
-                        relativePath,
-                        entry.id,
-                      ])}
-                      kind={entry.kind}
-                      rangeLabel={formatFileCommentRange(entry.startLine, entry.endLine, messages)}
-                      text={entry.text}
-                      onCancel={() => removeAnnotationEntry(entry.id)}
-                      onComment={(text) => submitAnnotationEntry(entry.id, text)}
-                      onDelete={() => removeAnnotationEntry(entry.id)}
-                    />
-                  ))}
-                </div>
-              );
-            }}
-            className="min-h-full"
-          />
-        </Virtualizer>
-      </div>
-    </EditProvider>
-  );
-}
-
 function RenderedMarkdownSurface({
   environmentId,
   cwd,
@@ -1224,16 +870,9 @@ function RenderedMarkdownSurface({
   workspaceMutationId,
   readOnly,
   onPendingChange,
-}: Omit<
-  EditableFileSurfaceProps,
-  | "resolvedTheme"
-  | "composerDraftTarget"
-  | "revealLine"
-  | "revealRequestId"
-  | "wordWrap"
-  | "onPostRender"
-  | "onEditorChange"
-> & {
+}: FileSaveTarget & {
+  contents: string;
+  onPendingChange: FilePendingListener;
   threadRef: ScopedThreadRef;
   readOnly: boolean;
   workspaceMutationId: string | null;
@@ -1513,20 +1152,11 @@ function FilePreviewPanelContent({
   });
   const isCopied = hasCopied && copiedPath === previewPath;
   const contentFocusRef = useRef<HTMLDivElement>(null);
-  const fileEditorRef = useRef<FileEditor | null>(null);
+  const fileEditorRef = useRef<FileEditorHandle | null>(null);
   const focusEditorFromContent = () => {
-    const editor = fileEditorRef.current;
-    if (!editor || document.activeElement !== contentFocusRef.current) return;
-    // Without a caret the editor focuses with no selection, so no caret shows and typing
-    // lands on whatever the browser selection held.
-    const hasCaret = Boolean(editor.getViewState().selections?.length);
-    editor.focus(
-      hasCaret
-        ? { preventScroll: true }
-        : { preventScroll: true, lineNumber: revealLine ?? "first-visible" },
-    );
+    if (document.activeElement === contentFocusRef.current) fileEditorRef.current?.focus();
   };
-  const handleEditorChange = (editor: FileEditor | null) => {
+  const handleEditorChange = (editor: FileEditorHandle | null) => {
     fileEditorRef.current = editor;
     focusEditorFromContent();
   };
@@ -2019,9 +1649,9 @@ function FilePreviewPanelContent({
                 wordWrap={wordWrap}
               />
             ) : (
-              <DiffWorkerPoolProvider>
-                <EditableFileSurface
-                  key={`${threadRef.threadId}:${relativePath}:${resolvedTheme}`}
+              <Suspense fallback={<FileSurfaceLoading />}>
+                <MonacoFileEditor
+                  key={JSON.stringify([environmentId, cwd, relativePath, composerDraftTarget])}
                   environmentId={environmentId}
                   projectId={projectId}
                   cwd={cwd}
@@ -2031,11 +1661,12 @@ function FilePreviewPanelContent({
                   resolvedTheme={resolvedTheme}
                   revealRequestId={revealRequestId}
                   wordWrap={wordWrap}
-                  onPostRender={fileLineReveal("virtualizer")}
+                  revealLine={revealLine}
+                  viewStates={editorViewStates}
                   onPendingChange={onPendingChange}
                   onEditorChange={handleEditorChangeStable}
                 />
-              </DiffWorkerPoolProvider>
+              </Suspense>
             )
           ) : null}
         </div>

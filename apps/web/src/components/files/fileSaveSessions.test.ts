@@ -67,6 +67,20 @@ describe("file save sessions", () => {
     expect(h.onPendingChange).toHaveBeenLastCalledWith("file.txt", false);
   });
 
+  it("flushes a held file immediately and keeps its lease open", async () => {
+    using h = setup();
+    h.sessions.acquire(target, h.onPendingChange);
+    h.sessions.change(target, "first edit");
+    h.sessions.flush(target);
+    expect(h.writes()).toEqual([[target, "first edit"]]);
+    h.sessions.change(target, "second edit");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.writes()).toEqual([
+      [target, "first edit"],
+      [target, "second edit"],
+    ]);
+  });
+
   it("flushes on the last release and drops edits from retired editors", async () => {
     using h = setup();
     const releaseFirst = h.sessions.acquire(target, h.onPendingChange);

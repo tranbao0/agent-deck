@@ -1,0 +1,125 @@
+[data-monaco-file-surface] .monaco-editor {
+  --vscode-editor-background: var(--background);
+  --vscode-editorGutter-background: var(--background);
+  --vscode-editorLineNumber-foreground: var(--muted-foreground);
+  --vscode-editorLineNumber-activeForeground: var(--foreground);
+  --file-editor-secondary-selection: color-mix(in oklab, var(--primary) 15%, transparent);
+  --file-editor-neutral-fill: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --file-editor-occurrence-border: color-mix(in oklab, var(--foreground) 16%, transparent);
+
+  --vscode-editor-selectionBackground: color-mix(in oklab, var(--primary) 29%, transparent);
+  --vscode-editor-inactiveSelectionBackground: color-mix(in oklab, var(--primary) 28%, transparent);
+  --vscode-editor-selectionHighlightBackground: transparent;
+  --vscode-editor-selectionHighlightBorder: var(--file-editor-occurrence-border);
+  --vscode-editor-wordHighlightBackground: transparent;
+  --vscode-editor-wordHighlightBorder: var(--file-editor-occurrence-border);
+  --vscode-editor-wordHighlightStrongBackground: transparent;
+  --vscode-editor-wordHighlightStrongBorder: color-mix(
+    in oklab,
+    var(--foreground) 22%,
+    transparent
+  );
+  --vscode-editor-wordHighlightTextBackground: var(--vscode-editor-wordHighlightBackground);
+  --vscode-editor-wordHighlightTextBorder: var(--vscode-editor-wordHighlightBorder);
+  --vscode-editor-lineHighlightBackground: var(--file-editor-neutral-fill);
+  --vscode-editor-lineHighlightBorder: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --vscode-editor-findMatchBackground: color-mix(in oklab, var(--warning) 41%, transparent);
+  --vscode-editor-findMatchBorder: color-mix(in oklab, var(--foreground) 85%, transparent);
+  --vscode-editor-findMatchHighlightBackground: color-mix(
+    in oklab,
+    var(--warning) 25%,
+    transparent
+  );
+  --vscode-editor-findRangeHighlightBackground: var(--file-editor-secondary-selection);
+  --vscode-editor-rangeHighlightBackground: transparent;
+  --vscode-editor-rangeHighlightBorder: transparent;
+  --vscode-editor-symbolHighlightBackground: var(--file-editor-neutral-fill);
+  --vscode-editor-hoverHighlightBackground: var(--file-editor-neutral-fill);
+  --vscode-editor-foldBackground: var(--file-editor-neutral-fill);
+  --vscode-editor-linkedEditingBackground: var(--file-editor-secondary-selection);
+  --vscode-editor-snippetTabstopHighlightBackground: var(--file-editor-secondary-selection);
+  --vscode-editor-snippetFinalTabstopHighlightBorder: var(--vscode-editor-wordHighlightBorder);
+  --vscode-editor-compositionBorder: color-mix(in oklab, var(--foreground) 85%, transparent);
+  --vscode-editorBracketMatch-background: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --vscode-editorBracketMatch-border: color-mix(in oklab, var(--foreground) 32%, transparent);
+  --vscode-editorUnicodeHighlight-border: color-mix(in oklab, var(--warning) 85%, transparent);
+  --vscode-editorCursor-foreground: var(--foreground);
+  --vscode-scrollbarSlider-background: color-mix(in oklab, var(--foreground) 16%, transparent);
+  --vscode-scrollbarSlider-hoverBackground: color-mix(in oklab, var(--foreground) 26%, transparent);
+  --vscode-scrollbarSlider-activeBackground: color-mix(
+    in oklab,
+    var(--foreground) 36%,
+    transparent
+  );
+  --vscode-scrollbar-shadow: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --vscode-editorWidget-background: var(--popover);
+  --vscode-editorWidget-foreground: var(--popover-foreground);
+  --vscode-editorWidget-border: var(--border);
+  --vscode-editorWidget-resizeBorder: var(--border);
+  --vscode-widget-shadow: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --vscode-shadow-lg: 0 4px 12px var(--vscode-widget-shadow);
+  --vscode-input-background: var(--background);
+  --vscode-input-border: var(--input);
+  --vscode-input-foreground: var(--foreground);
+  --vscode-focusBorder: var(--ring);
+  --vscode-disabledForeground: var(--muted-foreground);
+  --vscode-errorForeground: var(--destructive);
+  --vscode-toolbar-hoverBackground: var(--accent);
+}
+
+[data-monaco-file-surface] .monaco-editor.vs-dark {
+  --vscode-editor-findMatchBackground: oklch(from var(--warning) min(l, 0.42) c h / 88%);
+}
+
+[data-monaco-file-surface] .monaco-editor .selectionHighlight {
+  box-sizing: border-box;
+  background-color: var(--vscode-editor-selectionHighlightBackground);
+  border: 1px solid var(--vscode-editor-selectionHighlightBorder);
+}
+
+/*
+Monaco generates these view styles from theme colors at runtime.
+*/
+[data-monaco-file-surface][data-monaco-file-surface]
+  .monaco-editor
+  :is(.view-overlays, .margin-view-overlays)
+  .current-line {
+  background-color: var(--vscode-editor-lineHighlightBackground);
+}
+
+[data-monaco-file-surface] .monaco-editor .view-overlays .current-line-exact,
+[data-monaco-file-surface] .monaco-editor .margin-view-overlays .current-line-exact-margin {
+  border-color: var(--vscode-editor-lineHighlightBorder);
+}
+
+[data-monaco-file-surface] .monaco-editor .lines-content .core-guide-indent[class*="lvl-"] {
+  --indent-color: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --indent-color-active: color-mix(in oklab, var(--foreground) 24%, transparent);
+}
+
+[data-monaco-file-surface] .monaco-editor .cursors-layer .cursor {
+  background-color: var(--vscode-editorCursor-foreground);
+  border-color: var(--vscode-editorCursor-foreground);
+  color: var(--background);
+}
+
+[data-monaco-file-surface] .monaco-editor .quickfix-edit-highlight {
+  background-color: var(--vscode-editor-findMatchHighlightBackground);
+}
+
+[data-monaco-file-surface] .file-editor-revealed-line {
+  background: var(--file-editor-secondary-selection);
+}
+
+[data-monaco-file-surface] .line-numbers {
+  cursor: pointer;
+}
+
+[data-monaco-file-surface] .line-numbers:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+
+.monaco-file-comment {
+  background: var(--background);
+}
