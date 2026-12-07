@@ -45,10 +45,10 @@ export function AboutScreen() {
         footer={
           isAndroid
             ? m(
-                msg`${{ product: "T3 Code" }} for Android, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
+                msg`${{ product: "Agent Deck" }} for Android, built on NitroUI. Agent Deck is an unofficial fork based on the T3 Code source code and is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.`,
               )
             : m(
-                msg`${{ product: "T3 Code" }} for iOS, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
+                msg`${{ product: "Agent Deck" }} for iOS, built on NitroUI. Agent Deck is an unofficial fork based on the T3 Code source code and is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.`,
               )
         }
       >
@@ -104,7 +104,7 @@ export function AboutScreen() {
               detail={
                 presentation.serverConfig === null
                   ? m(msg("Not connected"))
-                  : `T3 Code ${presentation.serverConfig.environment.serverVersion}`
+                  : `Agent Deck ${presentation.serverConfig.environment.serverVersion}`
               }
             />
           ))}
@@ -347,14 +347,15 @@ export function LicenseDetailScreen() {
   );
 }
 
-const LEGAL_URL = "https://t3.codes/legal";
+const LEGAL_URL = "https://github.com/tranbao0/agent-deck#license-and-trademarks";
 
-// apps/mobile's legal-document-url allow list: the legal index and the pages it links to.
+// apps/mobile's legal-document-url allow list: the repository notice and the policy files it links to.
 const LEGAL_DOCUMENT_URLS = [
+  "https://github.com/tranbao0/agent-deck",
   LEGAL_URL,
-  "https://t3.codes/privacy-policy",
-  "https://t3.codes/terms-of-service",
-  "https://t3.codes/security-policy",
+  "https://github.com/tranbao0/agent-deck/blob/main/LICENSE",
+  "https://github.com/tranbao0/agent-deck/blob/main/TRADEMARK.md",
+  "https://github.com/tranbao0/agent-deck/blob/main/SECURITY.md",
 ];
 
 function isLegalDocumentUrl(value: string): boolean {

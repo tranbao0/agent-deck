@@ -7374,9 +7374,9 @@
   "809d74fd98dd8b0f": "Basculer sur une branche de fonctionnalité et continuer",
   "cfb1a85746fe42a4": "Ajout de l’étoile…",
   "567b7f461cf778d0": "Merci pour l’étoile !",
-  "db949852ac5b4c41": "Ça aide vraiment T3 Code à grandir.",
+  "b1069f9151f57065": "It really helps Agent Deck grow.",
   "3c5be802ccc64b05": "Ouvrir GitHub",
-  "dd3a8796f47ecdb8": "Vous aimez T3 Code ?",
+  "db6550cdd4684134": "Enjoying Agent Deck?",
   "99020a2649fd8ba8": "Donnez-nous une étoile sur GitHub pour nous le faire savoir !",
   "0bd1b8f50cb4b363": "Mettre une étoile sur GitHub",
   "a9c009ddc444e832": "Ignorer",
@@ -7384,7 +7384,7 @@
   "ae659281075cedc6": "Aucun ordinateur connecté",
   "3ad17519c118edf8": "Rallumez-le ou connectez un autre ordinateur.",
   "1fa714c0c7855545": "Vos agents tournent sur votre ordinateur.",
-  "5ba39b13f1bfe4f5": "Vos agents tournent sur votre ordinateur. Lancez d’abord T3 Code dessus.",
+  "19d3266701445177": "Your agents run on your computer. Start Agent Deck there first.",
   "0e2f68b7c6915c72": "Ouvrir Environnements",
   "6b4bbecf3df324fa": "Réessayer la connexion",
   "83be7aade7ff6360": "Connecté",
@@ -7393,22 +7393,16 @@
   "c65de112b48a66ed": "Ajouter un lien d’appairage",
   "bc8ab792af1d656f": "Exécutez sur votre ordinateur :",
   "0ba14e4e920cfa00": "Ou téléchargez l’app desktop",
+  "837967f6b4174a4c": "Clone and build Agent Deck from source",
   "0e79b7a6508a6286": "Puis",
-  "363b9991fa23d36b": [
-    "Ignorez l’installation si vous avez déjà ",
+  "02b7527a3530cbe2": [
+    "Skip the build step if you already have ",
     {
       "t": "code",
       "i": 1,
       "c": "t3"
     },
-    ". Si",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3"
-    },
-    " est introuvable après l’installation, ajoutez à votre PATH le dossier indiqué par l’installateur."
+    " installed on that machine."
   ],
   "ba27e7c4e7a7e907": "Impossible d’ouvrir le fichier des raccourcis clavier",
   "36c667ef3056f8c7": "Erreur inconnue à l’ouverture du fichier.",
@@ -8534,9 +8528,9 @@
   "d8b012879dd4aea8": ["Image jointe, ", ["name"], ", ", ["size"]],
   "c8cd74c7315ff2e9": ["Contexte indisponible, ", ["label"]],
   "37f1cbba3275d771": "Cette installation utilise la bonne architecture.",
-  "0a9ab095e055f9f1": "Ce Mac est équipé d’Apple Silicon, mais T3 Code exécute encore la version Intel sous Rosetta. Téléchargez la mise à jour disponible pour passer à la version native Apple Silicon.",
-  "f7fa423b8e364a86": "Ce Mac est équipé d’Apple Silicon, mais T3 Code exécute encore la version Intel sous Rosetta. Redémarrez pour installer la version Apple Silicon téléchargée.",
-  "8f474b265b1c1c18": "Ce Mac est équipé d’Apple Silicon, mais T3 Code exécute encore la version Intel sous Rosetta. La prochaine mise à jour de l’app la remplacera par la version native Apple Silicon.",
+  "ce7dabe2d52d47d0": "This Mac has Apple Silicon, but Agent Deck is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build.",
+  "9955764980b63004": "This Mac has Apple Silicon, but Agent Deck is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build.",
+  "df0256ec7f63cb09": "This Mac has Apple Silicon, but Agent Deck is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.",
   "58403ab5a809153d": [
     "La mise à jour ",
     ["version"],
@@ -8565,12 +8559,12 @@
   "da7dbb06eb0521bc": "À jour",
   "1d45e88138b4a837": "Mise à jour prête à être téléchargée",
   "f44a122983fb1952": "Mise à jour prête à être installée",
-  "3ac5c5f3a546423a": [
-    "Installer la mise à jour ",
+  "5f220ffc9a9e82ae": [
+    "Install update ",
     ["version"],
-    " et redémarrer T3 Code ?\n\nToutes les tâches en cours seront interrompues. Assurez-vous d’être prêt avant de continuer."
+    " and restart Agent Deck?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing."
   ],
-  "3675d866837f3ca0": "Installer la mise à jour et redémarrer T3 Code ?\n\nToutes les tâches en cours seront interrompues. Assurez-vous d’être prêt avant de continuer.",
+  "d9810aaf9f80711c": "Install update and restart Agent Deck?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
   "592fa6b64e637926": "Les mises à jour automatiques ne sont pas disponibles dans cette version.",
   "21f3082feec7a4a3": "Mises à jour indisponibles",
   "785d723afe13e35d": "Rechercher des mises à jour",
@@ -13189,7 +13183,7 @@
   ],
   "7f07dbeb56cf7789": ["Impossible de vérifier à nouveau les projets. ", ["error"]],
   "37594e7aadec2c39": "Téléphone",
-  "a561dea696a57dbd": "App T3 Code pour iPhone et Android",
+  "b323e883ab93aaf1": "Agent Deck repository",
   "d555ef79e7e50037": "Vérifier T3 Connect",
   "13cf23e550bff7c3": "T3 Connect est activé, mais l’app ne parvient pas à joindre cet ordinateur.",
   "2a87380f9cfca8b4": "Connecté. Partagez cet ordinateur pour que l’app puisse le joindre.",
@@ -13240,7 +13234,7 @@
     ]
   ],
   "e91952ce5869d80c": "maintenant",
-  "edf393ff951b533a": "Bienvenue dans T3 Code",
+  "8b474087eb531ba9": "Welcome to Agent Deck",
   "85e54785ad23f0a9": [
     "Configuration de",
     " ",
@@ -13256,13 +13250,13 @@
   ],
   "216ab7514aea1d61": "Commencer sans agent",
   "501ce2d99da8bfd1": "Configurez un agent pour commencer.",
-  "b089e0792d542bed": [
-    "T3 Code collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
+  "8727bfd1d5314fb4": [
+    "Agent Deck is an unofficial fork based on the T3 Code source code. For license, trademark, and data handling details, see the",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "politique de confidentialité"
+      "c": "project notice"
     },
     "."
   ],
@@ -13289,13 +13283,13 @@
   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
   "2e2db5059c528f47": "Parcourir",
   "53d6f3510e1d2505": "Importez vos projets",
-  "01c6bbc1f4d6794d": [
-    "T3 Code peut lire votre historique de sessions ",
+  "752975e8ff3bfdb9": [
+    "Agent Deck can read your ",
     {
       "i": 1,
       "v": "v"
     },
-    " pour trouver les dossiers dans lesquels vous avez travaillé et leurs remotes git."
+    " session history to find the folders you worked in, and their git remotes."
   ],
   "f38cfff76578bff1": "Trouver mes projets",
   "1c90379ba4454864": "Afficher aussi mes statistiques d’utilisation de ces agents, ce qui peut lire leur connexion pour vérifier les limites",
@@ -13314,8 +13308,8 @@
       "v": "v"
     }
   ],
-  "0070a15f6b693068": "Utilisez T3 Code sur votre téléphone",
-  "37c66042ce1906da": "Scannez avec votre téléphone pour obtenir l’app.",
+  "0451a4826e8f7872": "Use Agent Deck on your phone",
+  "8492672d22e48970": "Scan with your phone to open the Agent Deck repository.",
   "1b4364ef89b07f35": "Impossible de vérifier T3 Connect.",
   "7b10d40dd15938e5": "Votre téléphone peut joindre cet ordinateur. Connectez-vous à l’app avec le même compte.",
   "8330812e7b81f020": "T3 Connect est activé pour cet ordinateur. Connectez-vous à l’app avec le même compte.",
@@ -17281,9 +17275,9 @@
   "82af8a0e0d14fc69": "URL de recherche personnalisée",
   "31d7676b713825e4": "Utilisez %s à l’emplacement des termes de recherche.",
   "a34a786b38317a5a": "Saisissez une URL http ou https contenant %s. En attendant, les recherches utilisent DuckDuckGo.",
-  "990d57f287b68a18": "Un clic sur un lien de pull request l’ouvre dans T3 Code. Désactivez cette option pour ouvrir ces liens comme les autres, sur votre hébergeur git.",
-  "7db68e9926f245ec": "Réinitialiser l’ouverture des pull requests dans T3 Code à la valeur par défaut",
-  "90aa1603550454ad": "Ouvrir les pull requests dans T3 Code",
+  "4fe7a195b13fc11b": "Clicking a pull request link opens it in Agent Deck. Turn off to open pull request links like any other link, on your git host.",
+  "f25ace856e2f4ab0": "Reset open pull requests in Agent Deck to default",
+  "23d76edc3dd80400": "Open pull requests in Agent Deck",
   "62017ef7b25bf4cd": "Paramètres des appareils non enregistrés dans tous les environnements",
   "1fa14cc049b3d8bc": ["Impossible de mettre à jour ", ["environments"], "."],
   "b54d5742ca89d371": "Mettre à jour",
@@ -17808,22 +17802,18 @@
   "0be6b2546df12f66": "Arrêter",
   "7dbd7e8943e8931f": "Ouverture du microphone…",
   "efa31f38b611e912": "Impossible de lire cet enregistrement. Essayez de réenregistrer.",
-  "5e863511e8af63b1": "iPhone et iPad",
-  "9c44d877725e13a7": "Connectez-vous à votre serveur depuis votre téléphone ou votre tablette.",
-  "a70037f5ab490816": ["Lien ", ["store"]],
-  "cdcdc54a444a3636": "Scannez avec l’appareil photo de votre téléphone.",
-  "3f2d35c74165d3fb": [
-    "Nous déconseillons de gérer plusieurs comptes ",
+  "20710c574b94ba18": [
+    "We do not recommend managing multiple ",
     {
       "i": 1,
       "v": "v"
     },
-    " dans T3 Code.",
+    " accounts in Agent Deck.",
     " ",
     {
       "t": "a",
       "i": 2,
-      "c": "En savoir plus"
+      "c": "More info"
     }
   ],
   "b98758fde5f1896b": "Alertes système quand un fil se termine, échoue ou attend une réponse ou une approbation. S’applique à cet appareil tant que T3 Code est ouvert.",
@@ -19058,7 +19048,6 @@
   "4785cb44c3a35f8c": "À jour",
   "93a0de7f3ff8287b": "Rechercher des mises à jour",
   "68898ceffcc969e0": "Mise à jour disponible.",
-  "074d225fd9ccdd66": "Version actuelle de l’application.",
   "57c78e9c8d07f649": [
     ["policy"],
     " Les builds Nightly ne sont pas disponibles ; passez à Stable pour continuer à recevoir les mises à jour."
@@ -19255,11 +19244,13 @@
     ["organization"],
     ". Certains paramètres et fonctionnalités suivent sa politique."
   ],
+  "cb0d652b9dbe7e33": "Unofficial fork",
+  "6a364512047a79a0": "Agent Deck is an unofficial fork based on the T3 Code source code and is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.",
   "f21837892a7c1322": "Voyez vos agents, importez des projets et configurez votre téléphone.",
   "4caaafb5bd6e5556": "Mentions légales",
-  "3f03f3e80b3c8c28": "Comment nous traitons vos données, y compris les données d’utilisation du produit pseudonymisées collectées par T3 Code.",
-  "839480a750be0623": ["Comment nous traitons vos données. ", ["telemetryOff"]],
-  "54519fa37a8ba2b2": "Mentions relatives aux dépendances, ressources et outils facultatifs utilisés par T3 Code.",
+  "b05e0200bde7a3e0": "License, trademark notice, and data handling details for Agent Deck.",
+  "bebd5c404eba4710": ["License, trademark notice, and data handling details. ", ["telemetryOff"]],
+  "cfe93bd284ba5aa3": "Notices for dependencies, assets, and optional tools used by Agent Deck.",
   "e39a57514be028e9": "Consulter",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -19286,6 +19277,7 @@
   "126a28a1ad4b2d57": "Connectez un environnement pour choisir son modèle de génération de texte.",
   "5fe5a45199fa9c07": "Aucun fournisseur de génération de texte disponible.",
   "99ceba64591c9257": "Voir les diagnostics",
+  "2a551d91480ad4db": "View repository",
   "66647e8c8123a51f": "Voir la politique",
   "6d59e1e516e53d17": "Voir les licences",
   "717fd012104018c8": "Archivé",
@@ -21232,8 +21224,6 @@
   "44d8a71d6a8af6ff": "canal de publication stable latest nightly préversion",
   "57e546f4a6e5972e": "Commande t3",
   "53950e7deed2d40e": "cli terminal shell chemin installer ligne de commande",
-  "91b2507cf21becbe": "App mobile",
-  "9fd00997254ee3c0": "téléphone tablette iPhone iPad iOS Android App Store Google Play QR",
   "85f5f7c3376675f8": "Page d’accueil",
   "52cc0414cbdbfbcf": "prise en main configuration premier lancement démarrer agents importer projets",
   "c3bdc69d53bbc007": "Politique de confidentialité",
@@ -21382,7 +21372,7 @@
   "5d79960ab601b701": "Choisir un raccourci",
   "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
-  "18600b36873c0a35": "Accueil T3 Code",
+  "e4565535270bdddf": "Agent Deck home",
   "bb78397852ac5383": "Switch to classic view",
   "86fb10c3c29624a0": "Dashboard",
   "aba2fe3ecdb4e1ed": [

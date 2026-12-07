@@ -1,8 +1,8 @@
 # Upstream Sync Guide
 
-Custom fork features live on `custom/main` rebased on `upstream/main` (`https://github.com/pingdotgg/t3code.git`).
+Agent Deck tracks upstream releases from `https://github.com/pingdotgg/t3code.git`.
 
-## Sync Procedure
+## Sync procedure
 
 ```bash
 git fetch upstream --tags
@@ -13,11 +13,11 @@ vp i
 vp run check:changed
 ```
 
-## Mounting on Windows and WSL
+## Optional Windows and WSL mount helpers
 
 ```bash
 vp run --filter t3 build
 node scripts/fork/mount-windows.mjs            # --restart to relaunch, --restore to revert
-./scripts/fork/mount-wsl.sh                    # --restore to revert stock t3code.service
-node scripts/fork/mount-windows.mjs --pack-bundle /tmp/t3code-fork-bundle.tar.gz
+./scripts/fork/mount-wsl.sh                    # --restore to revert stock service
+node scripts/fork/mount-windows.mjs --pack-bundle /tmp/agent-deck-bundle.tar.gz
 ```

@@ -1,12 +1,12 @@
 {
   "id": "/",
-  "name": "T3 Code",
-  "short_name": "T3 Code",
+  "name": "Agent Deck",
+  "short_name": "Agent Deck",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#161616",
-  "theme_color": "#161616",
+  "background_color": "#14161a",
+  "theme_color": "#14161a",
   "icons": [
     {
       "src": "/favicon-32x32.png",

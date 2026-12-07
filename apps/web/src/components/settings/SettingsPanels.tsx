@@ -38,10 +38,14 @@ import { createModelSelection, pickModelSelection } from "@t3tools/shared/model"
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
-import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
+import {
+  APP_VERSION,
+  HOSTED_APP_CHANNEL,
+  HOSTED_APP_CHANNEL_LABEL,
+  REPOSITORY_URL,
+} from "../../branding";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
-import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import {
   canCheckForUpdate,
   getDesktopUpdateActionError,
@@ -346,8 +350,7 @@ function AboutVersionSection() {
   const description =
     action === "download" || action === "install"
       ? gt`Update available.`
-      : (getDesktopUpdateDisabledReason(updateState, updatesDenial, messages) ??
-        gt`Current version of the application.`);
+      : getDesktopUpdateDisabledReason(updateState, updatesDenial, messages);
 
   return (
     <>
@@ -2522,15 +2525,21 @@ export function AboutSettingsPanel() {
         {isElectron || HOSTED_APP_CHANNEL ? (
           <AboutVersionSection />
         ) : (
-          <>
-            <SettingsRow
-              id={setting("app-version").id}
-              title={<AboutVersionTitle />}
-              description={gt`Current version of the application.`}
-            />
-          </>
+          <SettingsRow id={setting("app-version").id} title={<AboutVersionTitle />} />
         )}
-        <MobileAppSettingsRow />
+        <SettingsRow
+          title={gt`Unofficial fork`}
+          description={gt`Agent Deck is an unofficial fork based on the T3 Code source code and is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.`}
+          control={
+            <Button
+              render={<a href={REPOSITORY_URL} target="_blank" rel="noreferrer noopener" />}
+              size="sm"
+              variant="outline"
+            >
+              <T>View repository</T>
+            </Button>
+          }
+        />
         {primaryEnvironmentId === null ? null : (
           <SettingsRow
             {...setting("welcome-page")}
@@ -2549,8 +2558,8 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
-              : gt`How we handle your data. ${{ telemetryOff }}`
+              ? gt`License, trademark notice, and data handling details for Agent Deck.`
+              : gt`License, trademark notice, and data handling details. ${{ telemetryOff }}`
           }
           control={
             <Button
@@ -2564,7 +2573,7 @@ export function AboutSettingsPanel() {
         />
         <SettingsRow
           {...setting("open-source-licenses")}
-          description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}
+          description={gt`Notices for dependencies, assets, and optional tools used by Agent Deck.`}
           control={
             <Button
               render={<Link to="/settings/open-source-licenses" />}

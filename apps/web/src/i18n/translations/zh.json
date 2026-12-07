@@ -6690,9 +6690,9 @@
   "809d74fd98dd8b0f": "检出功能分支并继续",
   "cfb1a85746fe42a4": "正在加星…",
   "567b7f461cf778d0": "感谢你的加星！",
-  "db949852ac5b4c41": "这对 T3 Code 的发展很有帮助。",
+  "b1069f9151f57065": "It really helps Agent Deck grow.",
   "3c5be802ccc64b05": "打开 GitHub",
-  "dd3a8796f47ecdb8": "喜欢 T3 Code 吗？",
+  "db6550cdd4684134": "Enjoying Agent Deck?",
   "99020a2649fd8ba8": "在 GitHub 上给我们一颗星，让我们知道！",
   "0bd1b8f50cb4b363": "在 GitHub 上加星",
   "a9c009ddc444e832": "忽略",
@@ -6700,7 +6700,7 @@
   "ae659281075cedc6": "尚未连接电脑",
   "3ad17519c118edf8": "重新启用此电脑，或连接另一台电脑。",
   "1fa714c0c7855545": "智能体在你的电脑上运行。",
-  "5ba39b13f1bfe4f5": "智能体在你的电脑上运行。请先在电脑上启动 T3 Code。",
+  "19d3266701445177": "Your agents run on your computer. Start Agent Deck there first.",
   "0e2f68b7c6915c72": "打开环境设置",
   "6b4bbecf3df324fa": "重试登录",
   "83be7aade7ff6360": "已登录",
@@ -6709,22 +6709,16 @@
   "c65de112b48a66ed": "添加配对链接",
   "bc8ab792af1d656f": "在你的电脑上运行：",
   "0ba14e4e920cfa00": "或下载桌面应用",
+  "837967f6b4174a4c": "Clone and build Agent Deck from source",
   "0e79b7a6508a6286": "然后",
-  "363b9991fa23d36b": [
-    "如果已安装 ",
+  "02b7527a3530cbe2": [
+    "Skip the build step if you already have ",
     {
       "t": "code",
       "i": 1,
       "c": "t3"
     },
-    "，可跳过安装。如果安装后找不到",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3"
-    },
-    "，请将安装程序提示的文件夹添加到 PATH。"
+    " installed on that machine."
   ],
   "ba27e7c4e7a7e907": "无法打开快捷键文件",
   "36c667ef3056f8c7": "打开文件时发生未知错误。",
@@ -7742,9 +7736,9 @@
   "d8b012879dd4aea8": ["图片附件，", ["name"], "，", ["size"]],
   "c8cd74c7315ff2e9": ["不可用的上下文：", ["label"]],
   "37f1cbba3275d771": "当前安装使用了正确的架构。",
-  "0a9ab095e055f9f1": "这台 Mac 使用 Apple Silicon，但 T3 Code 仍以 Rosetta 运行 Intel 版本。下载可用更新即可切换到原生的 Apple Silicon 版本。",
-  "f7fa423b8e364a86": "这台 Mac 使用 Apple Silicon，但 T3 Code 仍以 Rosetta 运行 Intel 版本。重启即可安装已下载的 Apple Silicon 版本。",
-  "8f474b265b1c1c18": "这台 Mac 使用 Apple Silicon，但 T3 Code 仍以 Rosetta 运行 Intel 版本。下次应用更新会将其替换为原生的 Apple Silicon 版本。",
+  "ce7dabe2d52d47d0": "This Mac has Apple Silicon, but Agent Deck is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build.",
+  "9955764980b63004": "This Mac has Apple Silicon, but Agent Deck is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build.",
+  "df0256ec7f63cb09": "This Mac has Apple Silicon, but Agent Deck is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.",
   "58403ab5a809153d": ["更新 ", ["version"], " 未生效。点击重试。"],
   "5bfbd8914c1139f8": ["下载 ", ["version"], " 失败。点击重试。"],
   "2e6c772c4d4be938": "有可下载的更新",
@@ -7765,12 +7759,12 @@
   "da7dbb06eb0521bc": "已是最新版本",
   "1d45e88138b4a837": "更新已可下载",
   "f44a122983fb1952": "更新已可安装",
-  "3ac5c5f3a546423a": [
-    "安装更新 ",
+  "5f220ffc9a9e82ae": [
+    "Install update ",
     ["version"],
-    " 并重启 T3 Code？\n\n正在运行的任务会被中断。请确认已准备好再继续。"
+    " and restart Agent Deck?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing."
   ],
-  "3675d866837f3ca0": "安装更新并重启 T3 Code？\n\n正在运行的任务会被中断。请确认已准备好再继续。",
+  "d9810aaf9f80711c": "Install update and restart Agent Deck?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
   "592fa6b64e637926": "此版本不支持自动更新。",
   "21f3082feec7a4a3": "更新不可用",
   "785d723afe13e35d": "检查更新",
@@ -12135,7 +12129,7 @@
   ],
   "7f07dbeb56cf7789": ["无法再次检查项目。", ["error"]],
   "37594e7aadec2c39": "手机",
-  "a561dea696a57dbd": "适用于 iPhone 和 Android 的 T3 Code 应用",
+  "b323e883ab93aaf1": "Agent Deck repository",
   "d555ef79e7e50037": "检查 T3 Connect",
   "13cf23e550bff7c3": "T3 Connect 已开启，但应用无法访问这台电脑。",
   "2a87380f9cfca8b4": "已登录。请共享这台电脑，以便应用访问。",
@@ -12182,7 +12176,7 @@
     ]
   ],
   "e91952ce5869d80c": "刚刚",
-  "edf393ff951b533a": "欢迎使用 T3 Code",
+  "8b474087eb531ba9": "Welcome to Agent Deck",
   "85e54785ad23f0a9": [
     "正在设置",
     " ",
@@ -12198,15 +12192,15 @@
   ],
   "216ab7514aea1d61": "不使用智能体直接开始",
   "501ce2d99da8bfd1": "设置一个智能体即可开始。",
-  "b089e0792d542bed": [
-    "T3 Code 会收集假名化产品使用数据以改进应用。如需退出，请参阅",
+  "8727bfd1d5314fb4": [
+    "Agent Deck is an unofficial fork based on the T3 Code source code. For license, trademark, and data handling details, see the",
     " ",
     {
       "t": "a",
       "i": 1,
-      "c": "隐私政策"
+      "c": "project notice"
     },
-    "。"
+    "."
   ],
   "b33f35083757b42c": [
     "请参阅",
@@ -12231,13 +12225,13 @@
   "41c978af6006ea19": "ACP Registry 中的更多智能体",
   "2e2db5059c528f47": "浏览",
   "53d6f3510e1d2505": "导入你的项目",
-  "01c6bbc1f4d6794d": [
-    "T3 Code 可以读取你的 ",
+  "752975e8ff3bfdb9": [
+    "Agent Deck can read your ",
     {
       "i": 1,
       "v": "v"
     },
-    " 会话历史，以找到你工作过的文件夹及其 git 远程仓库。"
+    " session history to find the folders you worked in, and their git remotes."
   ],
   "f38cfff76578bff1": "查找我的项目",
   "1c90379ba4454864": "同时显示这些代理的用量统计（可能会读取其登录信息以查询限额）",
@@ -12257,8 +12251,8 @@
     },
     " 历史记录"
   ],
-  "0070a15f6b693068": "在手机上使用 T3 Code",
-  "37c66042ce1906da": "用手机扫码获取应用。",
+  "0451a4826e8f7872": "Use Agent Deck on your phone",
+  "8492672d22e48970": "Scan with your phone to open the Agent Deck repository.",
   "1b4364ef89b07f35": "无法检查 T3 Connect。",
   "7b10d40dd15938e5": "你的手机可以访问这台电脑。请在应用中登录同一账号。",
   "8330812e7b81f020": "这台电脑已开启 T3 Connect。请在应用中登录同一账号。",
@@ -15967,9 +15961,9 @@
   "82af8a0e0d14fc69": "自定义搜索 URL",
   "31d7676b713825e4": "用 %s 代表搜索词。",
   "a34a786b38317a5a": "请输入包含 %s 的 http 或 https URL。在此之前，搜索将使用 DuckDuckGo。",
-  "990d57f287b68a18": "点击 pull request 链接时在 T3 Code 中打开。关闭后会像其他链接一样，在 Git 托管平台上打开。",
-  "7db68e9926f245ec": "重置在 T3 Code 中打开 PR 为默认值",
-  "90aa1603550454ad": "在 T3 Code 中打开 PR",
+  "4fe7a195b13fc11b": "Clicking a pull request link opens it in Agent Deck. Turn off to open pull request links like any other link, on your git host.",
+  "f25ace856e2f4ab0": "Reset open pull requests in Agent Deck to default",
+  "23d76edc3dd80400": "Open pull requests in Agent Deck",
   "62017ef7b25bf4cd": "部分环境未保存设备设置",
   "1fa14cc049b3d8bc": ["无法更新 ", ["environments"], "。"],
   "b54d5742ca89d371": "更新",
@@ -16476,22 +16470,18 @@
   "0be6b2546df12f66": "停止",
   "7dbd7e8943e8931f": "正在打开麦克风…",
   "efa31f38b611e912": "无法播放此录音，请重新录音。",
-  "5e863511e8af63b1": "iPhone 和 iPad",
-  "9c44d877725e13a7": "从手机或平板电脑连接你的服务器。",
-  "a70037f5ab490816": [["store"], " 链接"],
-  "cdcdc54a444a3636": "用手机相机扫描。",
-  "3f2d35c74165d3fb": [
-    "我们不建议在 T3 Code 中管理多个 ",
+  "20710c574b94ba18": [
+    "We do not recommend managing multiple ",
     {
       "i": 1,
       "v": "v"
     },
-    " 账户。",
+    " accounts in Agent Deck.",
     " ",
     {
       "t": "a",
       "i": 2,
-      "c": "了解详情"
+      "c": "More info"
     }
   ],
   "b98758fde5f1896b": "会话完成、失败或需要输入或批准时发送系统提醒。仅在此设备上打开 T3 Code 时生效。",
@@ -17661,7 +17651,6 @@
   "4785cb44c3a35f8c": "已是最新版本",
   "93a0de7f3ff8287b": "检查更新",
   "68898ceffcc969e0": "有可用更新。",
-  "074d225fd9ccdd66": "应用的当前版本。",
   "57c78e9c8d07f649": [["policy"], " 无法使用 Nightly 版本；切换到 Stable 以继续获取更新。"],
   "ca076b96fd7c5815": [["policy"], " 无法使用 Nightly 版本。"],
   "26ce9e63ab01b36f": [
@@ -17850,11 +17839,13 @@
   "191fbce0f977ee6b": "应用",
   "479399190a553894": "组织",
   "515276a96c03e6f4": ["此环境由 ", ["organization"], " 管理，部分设置和功能遵循其策略。"],
+  "cb0d652b9dbe7e33": "Unofficial fork",
+  "6a364512047a79a0": "Agent Deck is an unofficial fork based on the T3 Code source code and is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.",
   "f21837892a7c1322": "查看你的智能体、导入项目并设置手机。",
   "4caaafb5bd6e5556": "法律信息",
-  "3f03f3e80b3c8c28": "我们如何处理你的数据，包括 T3 Code 收集的假名化产品使用数据。",
-  "839480a750be0623": ["我们如何处理你的数据。", ["telemetryOff"]],
-  "54519fa37a8ba2b2": "T3 Code 使用的依赖项、素材和可选工具的声明。",
+  "b05e0200bde7a3e0": "License, trademark notice, and data handling details for Agent Deck.",
+  "bebd5c404eba4710": ["License, trademark notice, and data handling details. ", ["telemetryOff"]],
+  "cfe93bd284ba5aa3": "Notices for dependencies, assets, and optional tools used by Agent Deck.",
   "e39a57514be028e9": "查看",
   "7c0512387c3a42ea": "稳定版",
   "3476687eaa175b32": "Nightly 版",
@@ -17881,6 +17872,7 @@
   "126a28a1ad4b2d57": "请连接一个环境以选择其文本生成模型。",
   "5fe5a45199fa9c07": "没有可用的文本生成提供方。",
   "99ceba64591c9257": "查看诊断",
+  "2a551d91480ad4db": "View repository",
   "66647e8c8123a51f": "查看政策",
   "6d59e1e516e53d17": "查看许可证",
   "717fd012104018c8": "已归档",
@@ -19744,8 +19736,6 @@
   "44d8a71d6a8af6ff": "发布渠道 稳定版 latest nightly 预发布",
   "57e546f4a6e5972e": "t3 命令",
   "53950e7deed2d40e": "cli 终端 shell 路径 安装 命令行",
-  "91b2507cf21becbe": "移动应用",
-  "9fd00997254ee3c0": "手机 平板 iPhone iPad iOS Android App Store Google Play 二维码 QR",
   "85f5f7c3376675f8": "欢迎页",
   "52cc0414cbdbfbcf": "引导 设置 首次运行 入门 智能体 导入 项目",
   "c3bdc69d53bbc007": "隐私政策",
@@ -19873,7 +19863,7 @@
   "5d79960ab601b701": "选择快捷键",
   "2fbd421139ce3c29": "后退",
   "c4828c33d09ed09c": "前进",
-  "18600b36873c0a35": "T3 Code 首页",
+  "e4565535270bdddf": "Agent Deck home",
   "bb78397852ac5383": "Switch to classic view",
   "86fb10c3c29624a0": "Dashboard",
   "aba2fe3ecdb4e1ed": [

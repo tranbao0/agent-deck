@@ -1,7 +1,5 @@
-export const GITHUB_REPOSITORY_URL = "https://github.com/pingdotgg/t3code";
+export const GITHUB_REPOSITORY_URL = "https://github.com/tranbao0/agent-deck";
 
-export const IOS_APP_STORE_URL =
-  "https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824";
+export const IOS_APP_STORE_URL = GITHUB_REPOSITORY_URL;
 
-export const ANDROID_PLAY_STORE_URL =
-  "https://play.google.com/store/apps/details?id=com.t3tools.t3code";
+export const ANDROID_PLAY_STORE_URL = GITHUB_REPOSITORY_URL;

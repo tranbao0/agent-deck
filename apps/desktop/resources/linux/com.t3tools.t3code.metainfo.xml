@@ -3,19 +3,19 @@
   <id>com.t3tools.t3code</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>T3 Code</name>
-  <summary>Desktop GUI for coding agents</summary>
-  <developer id="com.t3tools">
-    <name>T3 Tools Inc.</name>
+  <name>Agent Deck</name>
+  <summary>Desktop app for coding agents</summary>
+  <developer id="io.github.tranbao0">
+    <name>Agent Deck Contributors</name>
   </developer>
   <description>
     <p>
-      T3 Code is an open-source desktop app for coding agents. Work with your
-      existing agent subscriptions, review code changes, and run commands in
-      your projects.
+      Agent Deck is an unofficial open-source desktop app for coding agents based on the T3 Code
+      source code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
     </p>
     <p>
-      Connect from desktop, web, or mobile to continue working remotely.
+      Work with your existing agent subscriptions, review code changes, and run commands across
+      your projects.
     </p>
   </description>
   <launchable type="desktop-id">t3code.desktop</launchable>
@@ -26,7 +26,7 @@
   <categories>
     <category>Development</category>
   </categories>
-  <url type="homepage">https://t3.codes</url>
-  <url type="bugtracker">https://github.com/pingdotgg/t3code/issues</url>
-  <url type="vcs-browser">https://github.com/pingdotgg/t3code</url>
+  <url type="homepage">https://github.com/tranbao0/agent-deck</url>
+  <url type="bugtracker">https://github.com/tranbao0/agent-deck/issues</url>
+  <url type="vcs-browser">https://github.com/tranbao0/agent-deck</url>
 </component>

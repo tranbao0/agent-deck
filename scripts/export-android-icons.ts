@@ -14,11 +14,13 @@ import sharp from "sharp";
 type IconVariant = "dev" | "nightly" | "prod";
 
 const ADAPTIVE_CANVAS = 432;
-const TEXT = { x: 15.53, y: 37, width: 94.5, height: 57 };
-const WORDMARK_FRACTION = 0.48;
+const TEXT = { x: 26, y: 28, width: 76, height: 72 };
+const WORDMARK_FRACTION = 0.4;
 const COMPOSER_CANVAS_PT = 1024;
 const SVG_DENSITY = 300;
-const OUTPUT_DIRECTORY = "apps/mobile/assets";
+const MOBILE_OUTPUT_DIRECTORY = "apps/mobile/assets";
+const MOBILE_NITRO_FOREGROUND =
+  "apps/mobile-nitro/android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png";
 
 export class AndroidIconRenderError extends Schema.TaggedError<AndroidIconRenderError>()(
   "AndroidIconRenderError",
@@ -77,10 +79,18 @@ const renderForeground = Effect.fn("androidIcons.renderForeground")(function* (
   size: number,
 ) {
   const text = yield* readLayerSource(repositoryRoot, "prod", "text.svg");
-  const paths = text.match(/<path[^>]*\/>/g) ?? [];
+  const shapes = text.match(/<(?:rect|path)[^>]*\/>/g) ?? [];
+  if (shapes.length === 0) {
+    return yield* new AndroidIconRenderError({
+      layer: "foreground",
+      cause: new Error(
+        "No <rect> or <path> geometry found in assets/prod/app-icon.icon/Assets/text.svg",
+      ),
+    });
+  }
   return yield* rasterize(
     "foreground",
-    canvasSvg(size, `<g transform="${wordmarkTransform(size)}">${paths.join("")}</g>`),
+    canvasSvg(size, `<g transform="${wordmarkTransform(size)}">${shapes.join("")}</g>`),
     size,
   );
 });
@@ -89,7 +99,10 @@ const renderDevelopmentBackground = Effect.fn("androidIcons.renderDevelopmentBac
   function* (repositoryRoot: string, size: number) {
     const annotations = yield* readLayerSource(repositoryRoot, "dev", "annotations.svg");
     const defs = annotations.match(/<defs>[\s\S]*?<\/defs>/)?.[0] ?? "";
-    const body = annotations.replace(/^[\s\S]*?<\/defs>/, "").replace(/<\/svg>\s*$/, "");
+    const body = annotations
+      .replace(/^[\s\S]*?<svg[^>]*>/, "")
+      .replace(/<defs>[\s\S]*?<\/defs>/, "")
+      .replace(/<\/svg>\s*$/, "");
     const paper = yield* readLayerSource(repositoryRoot, "dev", "background.svg");
     const background = yield* rasterize("dev-background", fullBleed(paper), size);
     const overlay = yield* rasterize(
@@ -154,20 +167,21 @@ const exportAndroidIcons = Effect.gen(function* () {
   const repositoryRoot = path.resolve(import.meta.dirname, "..");
   const wordmark = yield* renderForeground(repositoryRoot, ADAPTIVE_CANVAS);
   const outputs = [
-    ["android-icon-foreground.png", wordmark],
-    ["android-icon-mark.png", wordmark],
+    [path.join(MOBILE_OUTPUT_DIRECTORY, "android-icon-foreground.png"), wordmark],
+    [path.join(MOBILE_OUTPUT_DIRECTORY, "android-icon-mark.png"), wordmark],
+    [MOBILE_NITRO_FOREGROUND, wordmark],
     [
-      "android-icon-background-dev.png",
+      path.join(MOBILE_OUTPUT_DIRECTORY, "android-icon-background-dev.png"),
       yield* renderDevelopmentBackground(repositoryRoot, ADAPTIVE_CANVAS),
     ],
     [
-      "android-icon-background-nightly.png",
+      path.join(MOBILE_OUTPUT_DIRECTORY, "android-icon-background-nightly.png"),
       yield* renderNightlyBackground(repositoryRoot, ADAPTIVE_CANVAS),
     ],
   ] as const;
-  for (const [name, contents] of outputs) {
-    yield* fs.writeFile(path.join(repositoryRoot, OUTPUT_DIRECTORY, name), contents);
-    yield* Console.log(`wrote ${OUTPUT_DIRECTORY}/${name}`);
+  for (const [relativePath, contents] of outputs) {
+    yield* fs.writeFile(path.join(repositoryRoot, relativePath), contents);
+    yield* Console.log(`wrote ${relativePath}`);
   }
 });
 

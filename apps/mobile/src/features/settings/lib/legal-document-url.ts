@@ -1,10 +1,10 @@
-const DEFAULT_MARKETING_SITE_URL = "https://t3.codes";
+const DEFAULT_REPOSITORY_BASE_URL = "https://github.com/tranbao0/agent-deck";
 
-function resolveMarketingSiteUrl(override: string | undefined): URL {
+function resolveRepositoryBaseUrl(override: string | undefined): URL {
   try {
-    const url = new URL(override?.trim() || DEFAULT_MARKETING_SITE_URL);
+    const url = new URL(override?.trim() || DEFAULT_REPOSITORY_BASE_URL);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      return new URL(DEFAULT_MARKETING_SITE_URL);
+      return new URL(DEFAULT_REPOSITORY_BASE_URL);
     }
 
     url.search = "";
@@ -12,25 +12,26 @@ function resolveMarketingSiteUrl(override: string | undefined): URL {
     url.pathname = `${url.pathname.replace(/\/+$/, "")}/`;
     return url;
   } catch {
-    return new URL(DEFAULT_MARKETING_SITE_URL);
+    return new URL(DEFAULT_REPOSITORY_BASE_URL);
   }
 }
 
-const MARKETING_SITE_URL = resolveMarketingSiteUrl(process.env.EXPO_PUBLIC_MARKETING_SITE_URL);
+const REPOSITORY_BASE_URL = resolveRepositoryBaseUrl(process.env.EXPO_PUBLIC_MARKETING_SITE_URL);
 
-function marketingSiteDocumentUrl(path: string): string {
-  return new URL(path, MARKETING_SITE_URL).toString();
+function repositoryDocumentUrl(path: string): string {
+  return new URL(path, REPOSITORY_BASE_URL).toString();
 }
 
-const PRIVACY_POLICY_URL = marketingSiteDocumentUrl("privacy-policy");
-const SECURITY_POLICY_URL = marketingSiteDocumentUrl("security-policy");
-const TERMS_OF_SERVICE_URL = marketingSiteDocumentUrl("terms-of-service");
-export const LEGAL_URL = marketingSiteDocumentUrl("legal");
+const LICENSE_URL = repositoryDocumentUrl("blob/main/LICENSE");
+const TRADEMARK_URL = repositoryDocumentUrl("blob/main/TRADEMARK.md");
+const SECURITY_POLICY_URL = repositoryDocumentUrl("blob/main/SECURITY.md");
+export const LEGAL_URL = `${DEFAULT_REPOSITORY_BASE_URL}#license-and-trademarks`;
 
 const ALLOWED_LEGAL_DOCUMENT_URLS = [
+  DEFAULT_REPOSITORY_BASE_URL,
   LEGAL_URL,
-  PRIVACY_POLICY_URL,
-  TERMS_OF_SERVICE_URL,
+  LICENSE_URL,
+  TRADEMARK_URL,
   SECURITY_POLICY_URL,
 ] as const;
 
