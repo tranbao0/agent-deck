@@ -1826,6 +1826,23 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             </div>
           ) : null}
         </div>
+        {props.open !== false && props.surfaces.length > 0 ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                aria-label={gt`Clear all tabs`}
+                className="shrink-0 [-webkit-app-region:no-drag]"
+                data-right-panel-clear-all
+                onClick={props.onCloseAllSurfaces}
+                size="xs"
+                variant="ghost-muted"
+              >
+                <T>Clear all</T>
+              </Button>
+            }
+            label={<T>Close all right-panel tabs</T>}
+          />
+        ) : null}
         {props.layoutControls}
         {ownsDesktopTitleBar && !props.layoutControls ? (
           <span aria-hidden className="hidden w-24 shrink-0 wco:block" />

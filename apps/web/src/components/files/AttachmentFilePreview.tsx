@@ -603,7 +603,10 @@ export function AttachmentFilePreview(props: {
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div
+      data-attachment-file-preview
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
+    >
       {embedded ? (
         props.actionsTarget ? (
           createPortal(actions, props.actionsTarget)

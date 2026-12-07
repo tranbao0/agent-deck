@@ -765,6 +765,7 @@ function TerminalSessionViewport({
       const terminalOptions = withLiveVisibility(visibleRef, {
         theme: terminalThemeFromApp(mount),
         font: terminalFontOptions(setupFont.family, setupFont.size),
+        transparentBackground: true,
         onData: (data) => handleData(data),
         onBinary: (data) => void sendTerminalInput(data, m(msg("Terminal write failed")), "binary"),
         onReply: (data) => void sendTerminalInput(data, m(msg("Terminal write failed")), "reply"),
@@ -1310,6 +1311,7 @@ function TerminalSessionViewport({
     <div
       ref={attachContainer}
       tabIndex={-1}
+      data-terminal-canvas-surface
       className="relative h-full w-full overflow-hidden bg-(--terminal-background)"
     />
   );
@@ -2002,6 +2004,7 @@ export default function ThreadTerminalDrawer({
 
       <div className="min-h-0 w-full flex-1">
         <div
+          data-terminal-canvas-surface
           className={cn(
             "flex h-full min-h-0 bg-(--terminal-background)",
             hasTerminalSidebar && "gap-1.5",

@@ -1,3 +1,4 @@
+import "~/index.css";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   applyTerminalAttachStreamEvent,
@@ -576,4 +577,26 @@ it("keeps an untouched thread's universally open drawer mounted across thread sw
   });
   await screen.rerender(renderDrawers(threadAKey));
   expect(threadBMount.isConnected).toBe(false);
+});
+
+it("keeps the terminal viewport mount transparent inside a workspace backdrop shell", async () => {
+  const { other: threadRef } = setup();
+  await using screen = await render(
+    <div data-workspace-backdrop-shell="true">
+      <div data-slot="sidebar-inset">
+        <Drawer threadRef={threadRef} onCloseTerminal={() => {}} />
+        <div data-testid="standalone-terminal-mount" className="bg-(--terminal-background)" />
+      </div>
+    </div>,
+  );
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const viewportMount = fixture.surfaceMounts.at(-1)!;
+  const standaloneMount = screen.container.querySelector(
+    '[data-testid="standalone-terminal-mount"]',
+  )!;
+
+  expect(getComputedStyle(viewportMount).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  expect(getComputedStyle(standaloneMount).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
 });

@@ -2800,15 +2800,16 @@ code {
   outline: none;
 }
 
+body[data-workspace-backdrop-shell="true"],
 body[data-dashboard-shell="true"] {
   background-image: none;
 }
 
-[data-dashboard-shell="true"] {
+[data-workspace-backdrop-shell="true"] {
   position: relative;
   isolation: isolate;
 
-  > [data-dashboard-backdrop="true"] {
+  > [data-workspace-backdrop="true"] {
     position: absolute;
     inset: 0;
     z-index: 0;
@@ -2823,7 +2824,7 @@ body[data-dashboard-shell="true"] {
     z-index: 1;
   }
 
-  [data-slot="sidebar-inner"] {
+  &[data-dashboard-shell="true"] [data-slot="sidebar-inner"] {
     background: color-mix(in srgb, var(--sidebar) var(--glass-opacity, 52%), transparent);
     background-image: none;
   }
@@ -2841,13 +2842,46 @@ body[data-dashboard-shell="true"] {
       display: none !important;
     }
 
-    [data-chat-header] {
+    [data-chat-header],
+    [data-preview-panel-mode="inline"] [data-right-panel-tabbar] {
       background: color-mix(in srgb, var(--background) 42%, transparent) !important;
       border-bottom: 1px solid var(--contrast-sidebar-border, var(--contrast-border, var(--border)));
     }
 
-    [data-chat-column]:not([data-side-chat-pane] *) {
+    [data-chat-column]:not([data-side-chat-pane] *),
+    [data-preview-panel-mode="inline"] {
       background: color-mix(in srgb, var(--background) 46%, transparent) !important;
+    }
+
+    [data-preview-panel-mode="inline"] [data-right-panel-surface-content] {
+      > .bg-background,
+      [data-side-chat-pane],
+      [data-side-chat-pane] .bg-background,
+      [data-surface-subheader],
+      [data-diff-panel-shell],
+      [data-diff-panel-surface],
+      [data-diff-file-tree],
+      [data-attachment-file-preview],
+      [data-file-browser-panel],
+      [data-file-explorer-pane],
+      .monaco-editor,
+      .monaco-editor-background,
+      .monaco-editor .margin {
+        background: transparent !important;
+      }
+    }
+
+    [data-thread-terminal-drawer][data-terminal-owner="drawer"] {
+      background: color-mix(
+        in srgb,
+        var(--terminal-background, var(--background)) 18%,
+        transparent
+      ) !important;
+    }
+
+    [data-thread-terminal-drawer][data-terminal-owner="right-panel"],
+    [data-thread-terminal-drawer] [data-terminal-canvas-surface] {
+      background: transparent !important;
     }
   }
 }

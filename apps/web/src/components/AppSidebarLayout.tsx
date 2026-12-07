@@ -482,14 +482,16 @@ export function AppSidebarLayout({
     ...windowControlsInsetStyle,
   } as CSSProperties;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the body dashboard-shell attribute with the active shell mode
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs body shell backdrop attributes with the active shell mode
   useLayoutEffect(() => {
-    if (!isDashboardShell) {
+    document.body.dataset.workspaceBackdropShell = "true";
+    if (isDashboardShell) {
+      document.body.dataset.dashboardShell = "true";
+    } else {
       delete document.body.dataset.dashboardShell;
-      return;
     }
-    document.body.dataset.dashboardShell = "true";
     return () => {
+      delete document.body.dataset.workspaceBackdropShell;
       delete document.body.dataset.dashboardShell;
     };
   }, [isDashboardShell]);
@@ -500,17 +502,17 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-dashboard-shell={isDashboardShell ? "true" : undefined}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
+        data-workspace-backdrop-shell="true"
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
-        {isDashboardShell ? (
-          <div
-            aria-hidden="true"
-            data-dashboard-backdrop="true"
-            data-workspace-area="conversation"
-            data-workspace-unavailable="true"
-          />
-        ) : null}
+        <div
+          aria-hidden="true"
+          data-dashboard-backdrop="true"
+          data-workspace-area="conversation"
+          data-workspace-backdrop="true"
+          data-workspace-unavailable="true"
+        />
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
