@@ -63,6 +63,7 @@ const layerTest = (input: {
   readonly platform: NodeJS.Platform;
   readonly env?: Record<string, string>;
   readonly path?: Path.Path;
+  readonly kernelRelease?: string;
   readonly resolveExecutable?: (command: string) => string | undefined;
   readonly onSpawn?: (command: ChildProcess.StandardCommand) => void;
   readonly onUnref?: () => void;
@@ -104,6 +105,10 @@ const layerTest = (input: {
                 input.existingPaths?.includes(path)
                   ? Effect.succeed(true)
                   : fileSystem.exists(path),
+              readFileString: (filePath: string, encoding?: string) =>
+                filePath === "/proc/sys/kernel/osrelease"
+                  ? Effect.succeed(input.kernelRelease ?? "6.8.0-generic\n")
+                  : fileSystem.readFileString(filePath, encoding),
             })),
           ).pipe(Layer.provide(NodeServices.layer)),
         ),
@@ -883,6 +888,131 @@ it.effect.skipIf(windowsHost)("opens the macOS Kiro launcher on PATH without ide
       [router, ["ide", ...open]],
     ]);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.skipIf(windowsHost)(
+  "accepts Windows Cursor WSL wrappers without executing them and forwards WSL_DISTRO_NAME when probing other cursor scripts",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-wsl-cursor-probe-" });
+      const editor = EDITORS.find((candidate) => candidate.id === "cursor")!;
+      const writeExec = (file: string, content = "#!/bin/sh\n") =>
+        fs
+          .makeDirectory(path.dirname(file), { recursive: true })
+          .pipe(
+            Effect.andThen(fs.writeFileString(file, content)),
+            Effect.andThen(fs.chmod(file, 0o755)),
+          );
+      const probe = (env: Record<string, string>) => {
+        const spawned: ChildProcess.StandardCommand[] = [];
+        return resolveEditorCommand(editor, env).pipe(
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(Path.Path, withSystemBin(path, path.join(root, "system-bin"))),
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make((command) => {
+              if (ChildProcess.isStandardCommand(command)) spawned.push(command);
+              return Effect.sync(() => makeMockDetachedHandle());
+            }),
+          ),
+          Effect.map((resolved) => ({ resolved, spawned })),
+        );
+      };
+
+      for (const relBin of ["cursor-a/resources/app/bin", "cursor-b/bin"]) {
+        const binDir = path.join(root, relBin);
+        yield* writeExec(path.join(binDir, "cursor"), "#!/bin/sh\nexit 1\n");
+        yield* fs.writeFileString(path.join(root, relBin.split("/")[0]!, "Cursor.exe"), "");
+        const { resolved, spawned } = yield* probe({ HOME: root, PATH: binDir });
+        assert.equal(Option.getOrUndefined(resolved)?.command, "cursor");
+        assert.deepEqual(spawned, []);
+      }
+
+      const standaloneBin = path.join(root, "standalone");
+      yield* writeExec(path.join(standaloneBin, "cursor"));
+      const { resolved, spawned } = yield* probe({
+        HOME: root,
+        PATH: standaloneBin,
+        WSL_DISTRO_NAME: "Ubuntu",
+      });
+      assert.equal(Option.getOrUndefined(resolved)?.command, "cursor");
+      assert.equal(spawned.length, 1);
+      assert.equal(spawned[0]?.options.env?.WSL_DISTRO_NAME, "Ubuntu");
+      assert.equal(spawned[0]?.options.extendEnv, true);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.skipIf(windowsHost)(
+  "resolves the WSL distro from wslpath when systemd omits WSL_DISTRO_NAME",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-wsl-systemd-" });
+      const binDir = path.join(root, "bin");
+      const cursorBin = path.join(root, "cursor/resources/app/bin");
+      yield* fs.makeDirectory(binDir, { recursive: true });
+      yield* fs.makeDirectory(cursorBin, { recursive: true });
+      yield* fs.writeFileString(path.join(root, "cursor/Cursor.exe"), "");
+      for (const file of [
+        path.join(binDir, "explorer.exe"),
+        path.join(binDir, "powershell.exe"),
+        path.join(cursorBin, "cursor"),
+      ]) {
+        yield* fs.writeFileString(file, "#!/bin/sh\n");
+        yield* fs.chmod(file, 0o755);
+      }
+
+      const target = "/home/t3/workspace/file.ts";
+      const spawned: ChildProcess.StandardCommand[] = [];
+      const combinedPath = `${binDir}:${cursorBin}`;
+      const result = yield* Effect.gen(function* () {
+        const launcher = yield* ExternalLauncher.ExternalLauncher;
+        const kind = yield* launcher.resolveFileManagerRevealKind();
+        const editors = yield* launcher.resolveAvailableEditors();
+        yield* launcher.launchBrowser("https://example.com");
+        yield* launcher.launchEditor({ editor: "cursor", cwd: "/workspace" });
+        yield* launcher.launchEditor({ editor: "file-manager", cwd: target, reveal: true });
+        return { kind, editors };
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            platform: "linux",
+            kernelRelease: "6.18.58.1-microsoft-standard-WSL2\n",
+            env: { HOME: root, PATH: combinedPath },
+            existingPaths: [target],
+            onSpawn: (command) => spawned.push(command),
+            spawnResult: (command) =>
+              command.command !== "wslpath"
+                ? undefined
+                : {
+                    stdout: `\\\\wsl.localhost\\Ubuntu${command.args[1] === "/" ? "\\" : String(command.args[1] ?? "").replaceAll("/", "\\")}\n`,
+                  },
+          }),
+        ),
+        Effect.provideService(HostProcess.Environment, { HOME: root, PATH: combinedPath }),
+      );
+
+      assert.equal(result.kind, "file-explorer");
+      assert.include(result.editors, "file-manager");
+      assert.include(result.editors, "cursor");
+      assert.equal(
+        spawned.some((command) => command.args[0] === "--version"),
+        false,
+      );
+      assert.ok(
+        spawned.find(
+          (command) =>
+            command.command.endsWith("powershell.exe") && command.command.includes("/mnt/c/"),
+        ),
+      );
+      const cursorLaunch = spawned.find((command) => command.command === "cursor");
+      assert.ok(cursorLaunch);
+      assert.equal(cursorLaunch.options.env?.WSL_DISTRO_NAME, "Ubuntu");
+      assert.ok(spawned.find((command) => command.command === "powershell.exe"));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect(

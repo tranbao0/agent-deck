@@ -1,4 +1,5 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { parseWslShareDistroName } from "@t3tools/shared/path";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -14,6 +15,7 @@ interface ResolveServerEnvironmentLabelInput {
 const ServerEnvironmentLabelCommandProbe = Schema.Literals([
   "macos-computer-name",
   "linux-pretty-hostname",
+  "wsl-distro-name",
 ]);
 type ServerEnvironmentLabelCommandProbe = typeof ServerEnvironmentLabelCommandProbe.Type;
 
@@ -216,7 +218,18 @@ export const resolveServerEnvironmentLabel = Effect.fn("resolveServerEnvironment
   if (hostname) {
     // WSL inherits the Windows hostname, so qualify it to tell the two environments apart.
     if (yield* isWsl()) {
-      const distro = normalizeLabel((yield* HostProcess.Environment).WSL_DISTRO_NAME);
+      const envDistro = normalizeLabel((yield* HostProcess.Environment).WSL_DISTRO_NAME);
+      const distro =
+        envDistro ??
+        normalizeLabel(
+          parseWslShareDistroName(
+            (yield* runFriendlyLabelCommand({
+              probe: "wsl-distro-name",
+              command: "wslpath",
+              args: ["-w", "/"],
+            })) ?? "",
+          ),
+        );
       return distro ? `${hostname} WSL (${distro})` : `${hostname} WSL`;
     }
     return hostname;

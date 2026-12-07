@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveEditorCommand } from "@t3tools/shared/editor";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { parseWslShareDistroName } from "@t3tools/shared/path";
 import { isCommandAvailable, resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -223,6 +224,39 @@ function resolveWslPowerShellPath(): string {
 
 // WSL automount roots vary; resolve PowerShell via PATH to match launchEditor's availability check.
 const WSL_POWERSHELL_COMMAND = "powershell.exe";
+const KERNEL_RELEASE_PATH = "/proc/sys/kernel/osrelease";
+
+const isWslKernel = Effect.fn("externalLauncher.isWslKernel")(function* () {
+  if ((yield* HostProcess.Platform) !== "linux") return false;
+  const fs = yield* FileSystem.FileSystem;
+  const release = yield* fs
+    .readFileString(KERNEL_RELEASE_PATH)
+    .pipe(Effect.orElseSucceed(() => ""));
+  return release.toLowerCase().includes("microsoft");
+});
+
+// Services started by systemd lack WSL_DISTRO_NAME; wslpath still resolves the distro share.
+const readWslDistroEnv = Effect.fn("externalLauncher.readWslDistroEnv")(
+  function* (env: NodeJS.ProcessEnv) {
+    if (
+      env.WSL_DISTRO_NAME?.trim() ||
+      env.SSH_CONNECTION !== undefined ||
+      env.SSH_TTY !== undefined ||
+      env.container !== undefined ||
+      !(yield* isWslKernel())
+    ) {
+      return {};
+    }
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const output = yield* spawner.string(
+      ChildProcess.make("wslpath", ["-w", "/"], { stdin: "ignore", stderr: "ignore" }),
+    );
+    const distro = parseWslShareDistroName(output);
+    return distro ? { WSL_DISTRO_NAME: distro } : {};
+  },
+  Effect.timeout("2 seconds"),
+  Effect.orElseSucceed((): NodeJS.ProcessEnv => ({})),
+);
 
 function shouldUseWindowsHostFromWsl(
   platform: NodeJS.Platform,
@@ -491,14 +525,16 @@ const resolveBrowserLaunch = Effect.fn("externalLauncher.resolveBrowserLaunch")(
   target: string,
 ) {
   const platform = yield* HostProcess.Platform;
-  const env = yield* readBrowserLaunchEnv;
+  const baseEnv = yield* readBrowserLaunchEnv;
+  const env = { ...baseEnv, ...(yield* readWslDistroEnv(baseEnv)) };
   return { launch: buildBrowserLaunch(target, platform, env), env };
 });
 
 // Editors and the file manager open on the desktop session, so a boot-started
 // server discovers and launches them with that session's display.
 const readEditorEnv = Effect.fn("externalLauncher.readEditorEnv")(function* () {
-  const env = { ...(yield* readBrowserLaunchEnv), ...(yield* readCommandLookupEnv) };
+  const baseEnv = { ...(yield* readBrowserLaunchEnv), ...(yield* readCommandLookupEnv) };
+  const env = { ...baseEnv, ...(yield* readWslDistroEnv(baseEnv)) };
   return hasGraphicalLinuxSession(env) ? env : { ...env, ...(yield* readGraphicalSessionEnv()) };
 });
 
@@ -963,7 +999,11 @@ const isSpawnNotFound = (error: ExternalLauncherError) =>
 
 const launchBrowser = Effect.fn("externalLauncher.launchBrowser")(function* (
   target: string,
-): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
+): Effect.fn.Return<
+  void,
+  ExternalLauncherError,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
+> {
   const { launch, env } = yield* resolveBrowserLaunch(target);
   const spawnBrowser = (command: string) =>
     launchProcess(
@@ -1006,6 +1046,8 @@ const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(fu
   if (spawnCommand.shell && launch.args.some((arg) => WINDOWS_SHIM_UNSAFE_ARG_PATTERN.test(arg))) {
     return yield* new ExternalLauncherUnsupportedTargetError({ editor: launch.editor });
   }
+  const wslEnv = yield* readWslDistroEnv(yield* readBrowserLaunchEnv);
+  const graphicalEnv = yield* readGraphicalSessionEnv();
   yield* launchProcess(
     {
       command: spawnCommand.command,
@@ -1014,7 +1056,7 @@ const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(fu
       options: {
         detached: launch.detached ?? true,
         shell: spawnCommand.shell,
-        env: yield* readGraphicalSessionEnv(),
+        env: { ...graphicalEnv, ...wslEnv },
         stdin: "ignore",
         stdout: "ignore",
         stderr: "ignore",
@@ -1080,7 +1122,7 @@ export const make = Effect.gen(function* () {
     }),
     launchBrowser: Effect.fnUntraced(
       function* (target) {
-        return yield* launchBrowser(target);
+        return yield* provideCommandResolutionServices(launchBrowser(target));
       },
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     ),

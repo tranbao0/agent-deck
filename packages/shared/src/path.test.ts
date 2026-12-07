@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  parseWslShareDistroName,
   workspaceRelativeFilePath,
   newProjectFolderName,
   resolvePastedPath,
@@ -7,6 +8,15 @@ import {
 } from "./path.ts";
 
 describe("path helpers", () => {
+  it("extracts the distro name from WSL share paths", () => {
+    expect(parseWslShareDistroName("\\\\wsl.localhost\\Ubuntu\\")).toBe("Ubuntu");
+    expect(parseWslShareDistroName("\\\\wsl$\\Ubuntu-24.04\\home\\user")).toBe("Ubuntu-24.04");
+    expect(parseWslShareDistroName(" //WSL.LOCALHOST/Debian/repo")).toBe("Debian");
+    expect(parseWslShareDistroName("\\\\?\\UNC\\wsl.localhost\\Ubuntu\\")).toBe("Ubuntu");
+    expect(parseWslShareDistroName("C:\\work\\repo")).toBeUndefined();
+    expect(parseWslShareDistroName("\\\\wsl.localhost\\")).toBeUndefined();
+  });
+
   // regression: #17923 literal colons in names are kept, not parsed as positions
   it.each([
     ["report:123", "/workspace", "/workspace/report:123"],

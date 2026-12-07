@@ -15,9 +15,17 @@ export function isNetworkPath(value: string): boolean {
   return /^[\\/]{2}/.test(value);
 }
 
+const WSL_SHARE_DISTRO_PATTERN =
+  /^[\\/]{2}(?:[?.][\\/]UNC[\\/])?wsl(?:\.localhost|\$)[\\/]([^\\/]+)(?:[\\/]|$)/i;
+
 /** A `\\wsl.localhost\<distro>` or `\\wsl$\<distro>` share: a WSL distro's files seen from Windows over 9P. */
 export function isWslSharePath(value: string): boolean {
   return /^[\\/]{2}(?:[?.][\\/]UNC[\\/])?wsl(?:\.localhost|\$)[\\/]/i.test(value.trim());
+}
+
+export function parseWslShareDistroName(value: string): string | undefined {
+  const distro = WSL_SHARE_DISTRO_PATTERN.exec(value.trim())?.[1]?.trim();
+  return distro && distro.length > 0 ? distro : undefined;
 }
 
 export function isWindowsAbsolutePath(value: string): boolean {

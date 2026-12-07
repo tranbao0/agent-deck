@@ -51,3 +51,54 @@ it.effect("falls back to the hostname when hostnamectl never answers", () =>
     assert.equal(yield* Fiber.join(label), "devbox");
   }),
 );
+
+const exitsWithFailure = ProcessRunner.ProcessRunner.of({
+  run: () =>
+    Effect.succeed({
+      stdout: "",
+      stderr: "",
+      code: ChildProcessSpawner.ExitCode(1),
+      timedOut: false,
+      stdoutTruncated: false,
+      stderrTruncated: false,
+      stdoutInvalidUtf8: false,
+      stderrInvalidUtf8: false,
+    }),
+});
+
+it.effect("resolves the WSL distro name from wslpath when systemd omits WSL_DISTRO_NAME", () =>
+  Effect.gen(function* () {
+    const files: Record<string, string | null> = {
+      "/proc/sys/kernel/osrelease": "6.18.58.1-microsoft-standard-WSL2\n",
+      "/etc/machine-info": null,
+    };
+    const runner = ProcessRunner.ProcessRunner.of({
+      run: (input) =>
+        input.command === "wslpath" && input.args[0] === "-w" && input.args[1] === "/"
+          ? Effect.succeed({
+              stdout: "\\\\wsl.localhost\\Ubuntu\\\n",
+              stderr: "",
+              code: ChildProcessSpawner.ExitCode(0),
+              timedOut: false,
+              stdoutTruncated: false,
+              stderrTruncated: false,
+              stdoutInvalidUtf8: false,
+              stderrInvalidUtf8: false,
+            })
+          : exitsWithFailure.run(input),
+    });
+    const label = yield* resolveServerEnvironmentLabel({ cwdBaseName: "project" }).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Hostname, "DESKTOP-PC"),
+      Effect.provideService(HostProcess.Environment, {}),
+      Effect.provideService(ProcessRunner.ProcessRunner, runner),
+      Effect.provide(
+        FileSystem.layerNoop({
+          exists: (path) => Effect.succeed(files[path] != null),
+          readFileString: (path) => Effect.succeed(files[path] ?? ""),
+        }),
+      ),
+    );
+    assert.equal(label, "DESKTOP-PC WSL (Ubuntu)");
+  }),
+);

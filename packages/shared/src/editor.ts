@@ -37,13 +37,48 @@ const isVersionedBundle = (entry: string, name: string) => {
   return /^\d[\d.]*$/.test(entry.slice(name.length + 1, -".app".length));
 };
 
+const WSL_PROBE_ENV_KEYS = ["WSL_DISTRO_NAME", "WSL_INTEROP", "WSLENV"] as const;
+
+const pickProbeEnv = (env: NodeJS.ProcessEnv): Record<string, string> | undefined => {
+  const picked: Record<string, string> = {};
+  for (const key of WSL_PROBE_ENV_KEYS) {
+    const value = env[key];
+    if (value !== undefined) picked[key] = value;
+  }
+  return Object.keys(picked).length > 0 ? picked : undefined;
+};
+
+/*
+Windows Cursor's WSL wrapper sits beside Cursor.exe; probing `--version` can open the GUI
+without WSL_DISTRO_NAME or trigger a Cursor Server download.
+*/
+const isWindowsCursorIdeWrapper = Effect.fn("editor.isWindowsCursorIdeWrapper")(function* (
+  resolved: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const real = yield* fs.realPath(resolved).pipe(Effect.orElseSucceed(() => resolved));
+  const dir = path.dirname(real);
+  for (const candidate of [
+    path.resolve(dir, "..", "..", "..", "Cursor.exe"),
+    path.resolve(dir, "..", "Cursor.exe"),
+  ]) {
+    if (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))) {
+      return true;
+    }
+  }
+  return false;
+});
+
 // OpenZFS's event daemon is also named zed, and the Cursor Agent CLI installs a cursor script
 // that fails without an IDE behind it; both reject `--version` instead of starting.
 const isEditorCommand = Effect.fn("editor.isEditorCommand")(
-  function* (command: string, isZed: boolean) {
+  function* (command: string, isZed: boolean, env: NodeJS.ProcessEnv) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const probeEnv = pickProbeEnv(env);
     const handle = yield* spawner.spawn(
       ChildProcess.make(command, ["--version"], {
+        ...(probeEnv === undefined ? {} : { env: probeEnv, extendEnv: true }),
         stdin: "ignore",
         stderr: "ignore",
         forceKillAfter: "1 second",
@@ -248,9 +283,13 @@ export const resolveEditorCommand = Effect.fn("editor.resolveEditorCommand")(fun
     for (const resolved of matches) {
       if (resolved === null || rejected.has(resolved)) continue;
       const probed = probeCursor || (probeZed && path.basename(candidate) === "zed");
-      if (probed && !(yield* isEditorCommand(resolved, probeZed))) {
-        rejected.add(resolved);
-        continue;
+      if (probed) {
+        const isWindowsCursorWrapper =
+          probeCursor && platform === "linux" && (yield* isWindowsCursorIdeWrapper(resolved));
+        if (!isWindowsCursorWrapper && !(yield* isEditorCommand(resolved, probeZed, env))) {
+          rejected.add(resolved);
+          continue;
+        }
       }
       return Option.some({
         command: resolved === matches[0] ? candidate : resolved,
