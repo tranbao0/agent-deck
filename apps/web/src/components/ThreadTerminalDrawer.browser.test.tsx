@@ -1,9 +1,11 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   applyTerminalAttachStreamEvent,
   EMPTY_TERMINAL_SESSION_STATE,
 } from "@t3tools/client-runtime/state/terminal";
 import {
   EnvironmentId,
+  ProjectId,
   ThreadId,
   TerminalProcessChangedError,
   type ScopedThreadRef,
@@ -17,10 +19,11 @@ import { Atom, AsyncResult } from "effect/reactivity";
 import type { GhosttyTerminalSurfaceOptions } from "~/terminal/ghostty/surface";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { useRightPanelStore } from "../rightPanelStore";
-import { useTerminalUiStateStore } from "../terminalUiStateStore";
+import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "../terminal-links";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render } from "../../test/render";
+import { ChatTerminalDrawers } from "./chat/ChatTerminalDrawers";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
 
 const fixture = vi.hoisted(() => ({
@@ -50,6 +53,7 @@ const fixture = vi.hoisted(() => ({
   ) => {},
   surfaceOptions: [] as GhosttyTerminalSurfaceOptions[],
   surfaceMounts: [] as HTMLElement[],
+  threadRefs: [] as ScopedThreadRef[],
   reportedSize: null as { cols: number; rows: number } | null,
   resizeCommand: {},
   runWrite: (): Promise<{ _tag: "Success" } | AsyncResult.Failure<void, unknown>> =>
@@ -181,8 +185,28 @@ vi.mock("../state/terminalSessions", async () => {
   return {
     attachedTerminalSessionAtom: (environmentId: EnvironmentId, terminal: { threadId: ThreadId }) =>
       session(environmentId, terminal.threadId),
+    useKnownTerminalSessions: () => null,
+    useTerminalDrawerSessions: () => undefined,
   };
 });
+vi.mock("../state/entities", () => ({
+  useThreadRefs: () => fixture.threadRefs,
+  useQuietThreadShell: (threadRef: ScopedThreadRef | null) =>
+    threadRef &&
+    fixture.threadRefs.some(
+      (candidate) =>
+        candidate.environmentId === threadRef.environmentId &&
+        candidate.threadId === threadRef.threadId,
+    )
+      ? {
+          environmentId: threadRef.environmentId,
+          projectId: ProjectId.make("project-1"),
+          worktreePath: null,
+        }
+      : null,
+  useProject: (projectRef: { environmentId: EnvironmentId; projectId: ProjectId } | null) =>
+    projectRef ? { workspaceRoot: "/repo" } : null,
+}));
 vi.mock("../state/session", () => ({
   useEnvironmentScope: () => true,
   readEnvironmentScope: () => true,
@@ -212,6 +236,8 @@ vi.mock("../state/server", async () => {
 });
 vi.mock("../state/terminal", () => ({
   terminalEnvironment: {
+    open: {},
+    close: {},
     write: {},
     resize: fixture.resizeCommand,
     metadata: ({ environmentId }: { environmentId: EnvironmentId }) =>
@@ -310,6 +336,7 @@ function setup(originalStatus: "starting" | "running" | "exited" = "exited") {
   fixture.messages = [];
   fixture.surfaceOptions = [];
   fixture.surfaceMounts = [];
+  fixture.threadRefs = [];
   fixture.reportedSize = null;
   fixture.runResize = () => Promise.resolve(AsyncResult.success(undefined));
   fixture.runWrite = () => Promise.resolve({ _tag: "Success" });
@@ -500,4 +527,53 @@ it("stops a split paste on its original process once that process is replaced", 
     { data: "\x1b[201~", expectedPid: 123 },
     { data: "after", expectedPid: undefined },
   ]);
+});
+
+it("keeps an untouched thread's universally open drawer mounted across thread switches until closed", async () => {
+  const { original: threadA, other: threadB } = setup("running");
+  fixture.threadRefs = [threadA, threadB];
+  const threadAKey = scopedThreadKey(threadA);
+  const threadBKey = scopedThreadKey(threadB);
+  const renderDrawers = (activeThreadKey: string) => (
+    <ChatTerminalDrawers
+      activeThreadKey={activeThreadKey}
+      activeTerminalOpen={
+        selectThreadTerminalUiState(
+          useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+          activeThreadKey === threadAKey ? threadA : threadB,
+        ).terminalOpen
+      }
+      composerHeight={0}
+      launchContext={null}
+      splitShortcutLabel={undefined}
+      splitVerticalShortcutLabel={undefined}
+      newShortcutLabel={undefined}
+      closeShortcutLabel={undefined}
+      keybindings={[]}
+      onAddTerminalContext={() => {}}
+    />
+  );
+
+  useTerminalUiStateStore.getState().setTerminalOpen(threadA, true);
+  await using screen = await render(renderDrawers(threadAKey));
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+
+  await screen.rerender(renderDrawers(threadBKey));
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  expect(useTerminalUiStateStore.getState().terminalUiStateByThreadKey[threadBKey]).toBeUndefined();
+  const threadBMount = fixture.surfaceMounts.at(-1)!;
+  expect(threadBMount.isConnected).toBe(true);
+
+  await screen.rerender(renderDrawers(threadAKey));
+  expect(threadBMount.isConnected).toBe(true);
+
+  await act(async () => {
+    useTerminalUiStateStore.getState().setTerminalOpen(threadA, false);
+  });
+  await screen.rerender(renderDrawers(threadAKey));
+  expect(threadBMount.isConnected).toBe(false);
 });

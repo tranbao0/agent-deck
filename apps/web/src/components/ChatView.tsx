@@ -385,6 +385,7 @@ import { useProactivePanels } from "../hooks/useProactivePanels";
 import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEntries";
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
+import { buildNeedsReplyComposerBanner } from "../dashboard/needsReplyBanner";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
@@ -470,6 +471,11 @@ const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
 
 const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
 
+interface ChatViewBoardHost {
+  readonly boardVisible: boolean;
+  readonly onClose: () => void;
+}
+
 type ChatViewProps =
   | {
       environmentId: EnvironmentId;
@@ -477,6 +483,7 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      boardHost?: ChatViewBoardHost;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
       routeKind: "server";
@@ -488,6 +495,7 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      boardHost?: ChatViewBoardHost;
       embedded?: never;
       routeKind: "draft";
       draftId: DraftId;
@@ -568,9 +576,11 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
+    boardHost,
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
+  const hasRightPanel = !embedded || parentPanel.hasHostRightPanel !== false;
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -604,6 +614,9 @@ export default function ChatView(props: ChatViewProps) {
     refresh: true,
   });
   const interruptThreadTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
+    reportFailure: false,
+  });
+  const dismissNeedsReply = useOrchestrationCommand(threadEnvironment.dismissNeedsReply, {
     reportFailure: false,
   });
   const loadEarlierThreadHistory = useAtomCommand(threadEnvironment.loadEarlierHistory, {
@@ -2761,6 +2774,7 @@ export default function ChatView(props: ChatViewProps) {
     activeThread,
     activeThreadId,
     activeThreadRef,
+    hasRightPanel,
     threadDetailRef: routeThreadDetailRef,
     activeThreadKey,
     activeThreadShell,
@@ -3002,8 +3016,23 @@ export default function ChatView(props: ChatViewProps) {
           ),
         ]
       : [];
+    const needsReplyBanner = buildNeedsReplyComposerBanner({
+      thread: activeThreadShell,
+      onDismiss: (messageId) => {
+        if (!activeThreadShell) return;
+        void dismissNeedsReply({
+          environmentId: activeThreadShell.environmentId,
+          input: {
+            threadId: activeThreadShell.id,
+            ...(messageId ? { messageId: messageId as MessageId } : {}),
+          },
+        });
+      },
+    });
+    const needsReplyBannerItems = needsReplyBanner === null ? [] : [needsReplyBanner];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
+        ...needsReplyBannerItems,
         ...feedbackBannerItems,
         ...fallbackItems,
         ...limitRecoveryItems,
@@ -3017,6 +3046,7 @@ export default function ChatView(props: ChatViewProps) {
       ];
     }
     return [
+      ...needsReplyBannerItems,
       ...feedbackBannerItems,
       ...fallbackItems,
       ...limitRecoveryItems,
@@ -3793,7 +3823,7 @@ export default function ChatView(props: ChatViewProps) {
       {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
       <div
         className={cn(
-          "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
+          "relative flex min-h-0 min-w-0 flex-col overflow-x-hidden",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
@@ -3820,7 +3850,7 @@ export default function ChatView(props: ChatViewProps) {
                       "wco:pr-(--workspace-native-controls-inset)",
                   )
                 : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
-              COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+              !boardHost?.boardVisible && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >
             {isElectron && rightPanelControlsAtRoot ? (
@@ -3834,6 +3864,7 @@ export default function ChatView(props: ChatViewProps) {
             <ChatHeader
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
+              draftId={draftId}
               isServerThread={isServerThread}
               activeThreadTitle={activeThread.title}
               activeThreadLinkOrigin={activeThreadShell?.linkOrigin?.label ?? null}
@@ -3842,6 +3873,7 @@ export default function ChatView(props: ChatViewProps) {
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               onNewThreadInProject={handleNewThreadInActiveProjectStable}
+              {...(boardHost ? { hideBoardButton: true, onClosePreview: boardHost.onClose } : {})}
               {...(activeDraftLogicalProjectKey
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
@@ -4496,7 +4528,7 @@ export default function ChatView(props: ChatViewProps) {
           ref={rightPanelTabsRef}
           sheet={shouldUsePlanSidebarSheet}
           workspaceLayoutElement={workspaceLayoutElement}
-          widthStorageKey={`t3code:preview-panel-width:${activeThreadKey}`}
+          widthStorageKey="t3code:preview-panel-width"
           sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
           onCloseSheet={closePreviewPanelStable}
           open={rightPanelOpen}

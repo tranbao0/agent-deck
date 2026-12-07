@@ -4,6 +4,7 @@ import { expect, it } from "vite-plus/test";
 
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { DEFAULT_THREAD_TERMINAL_ID } from "../types";
 import { cycleThreadTerminal } from "./cycleThreadTerminal";
 import { registerTerminalFocusTarget } from "./terminalFocus";
 
@@ -52,8 +53,16 @@ it("cycles drawer tabs and split panes in display order, wraps both ways, and fo
     cycleThreadTerminal(ref, "drawer", "previous");
     expect(focused).toBe("z");
     const remoteRef = scopeThreadRef(EnvironmentId.make("remote"), ref.threadId);
-    expect(cycleThreadTerminal(remoteRef, "drawer", "next")).toBe(false);
+    expect(cycleThreadTerminal(remoteRef, "drawer", "next")).toBe(true);
+    expect(
+      selectThreadTerminalUiState(
+        useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+        remoteRef,
+      ).terminalIds,
+    ).toEqual([DEFAULT_THREAD_TERMINAL_ID]);
+    expect(focused).toBe("z");
     drawer.setTerminalOpen(ref, false);
+    expect(cycleThreadTerminal(remoteRef, "drawer", "next")).toBe(false);
     expect(cycleThreadTerminal(ref, "drawer", "next")).toBe(false);
   } finally {
     for (const dispose of unregister) dispose();

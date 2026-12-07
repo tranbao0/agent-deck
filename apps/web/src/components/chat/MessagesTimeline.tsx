@@ -30,8 +30,13 @@ import {
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
-import { observeResize } from "~/lib/observeResize";
+import {
+  isInteractiveResizeActive,
+  observeResize,
+  subscribeInteractiveResizeEnd,
+} from "~/lib/observeResize";
 import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
+import { syncTimelineRowsOnWidthResize } from "./syncTimelineRowsOnWidthResize";
 import { useStableCallback } from "~/hooks/useStableCallback";
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
@@ -951,6 +956,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   const minimapRefreshFrameRef = useRef<number | null>(null);
   const scheduleMinimapRefresh = useStableCallback(() => {
+    if (isInteractiveResizeActive()) return;
     if (minimapRefreshFrameRef.current !== null) return;
     // LegendList recycles row containers before React commits their positions.
     minimapRefreshFrameRef.current = requestAnimationFrame(() => {
@@ -1008,15 +1014,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   };
 
-  const handleScroll = () => {
+  const handleScroll = useStableCallback(() => {
+    if (isInteractiveResizeActive()) return;
     if (restoringThreadPosition || listRef.current?.getState?.().data !== rows) return;
     const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace);
     if (isAtEnd !== undefined && !citationPositioning) {
       onIsAtEndChange(isAtEnd);
     }
     scheduleMinimapRefresh();
-  };
-  const handleScrollStable = useStableCallback(handleScroll);
+  });
   const citationPositioningIdentityRef = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- citation positioning suppresses onIsAtEndChange during scroll, and settling emits no further scroll event
   useLayoutEffect(() => {
@@ -1026,8 +1032,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
     const settledSameThread = citationPositioningIdentityRef.current === listIdentityKey;
     citationPositioningIdentityRef.current = null;
-    if (settledSameThread) handleScrollStable();
-  }, [citationPositioning, handleScrollStable, listIdentityKey]);
+    if (settledSameThread) handleScroll();
+  }, [citationPositioning, handleScroll, listIdentityKey]);
 
   const measureTimelineGutter = (viewportElement: HTMLElement) => {
     const lane = viewportElement.querySelector<HTMLElement>("[data-timeline-root]");
@@ -1246,9 +1252,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
         })
       : null;
     viewportRef.current = viewport;
+    const stopSyncingRowsOnResize =
+      scrollNode && list ? syncTimelineRowsOnWidthResize(scrollNode, list) : undefined;
     const stopPreservingReadingPosition = scrollNode
       ? preserveReadingPosition(scrollNode, shouldPreserveReadingPosition)
       : undefined;
+    const stopDragEndRefresh = subscribeInteractiveResizeEnd(() => {
+      handleScroll();
+    });
     const detachViewport = viewport ? onViewportAttach?.(viewport) : undefined;
     const stopRememberingRelease = viewport?.onFollowReleased(rememberReleasedPosition);
     let contentSizeFrame: number | null = null;
@@ -1273,6 +1284,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     scheduleContentSizeChanged();
     return () => {
       stopListeningToContentSize?.();
+      stopDragEndRefresh();
+      stopSyncingRowsOnResize?.();
       stopPreservingReadingPosition?.();
       stopRememberingRelease?.();
       if (contentSizeFrame !== null) cancelAnimationFrame(contentSizeFrame);

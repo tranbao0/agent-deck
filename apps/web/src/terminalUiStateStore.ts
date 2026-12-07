@@ -24,6 +24,9 @@ const TERMINAL_UI_STATE_STORAGE_KEY = "t3code:terminal-state:v1";
 interface PersistedTerminalUiStateStoreState {
   terminalUiStateByThreadKey?: Record<string, ThreadTerminalUiState>;
   terminalStateByThreadKey?: Record<string, ThreadTerminalUiState>;
+  suppressedTerminalIdsByThreadKey?: Record<string, string[]>;
+  universalTerminalOpen?: boolean;
+  universalTerminalHeight?: number;
 }
 
 function migratePersistedTerminalUiStateStoreState(
@@ -38,12 +41,39 @@ function migratePersistedTerminalUiStateStoreState(
   const persistedUiStateByThreadKey =
     candidate.terminalUiStateByThreadKey ?? candidate.terminalStateByThreadKey ?? {};
   const terminalUiStateByThreadKey = Object.fromEntries(
-    Object.entries(persistedUiStateByThreadKey).filter(([threadKey]) =>
-      parseScopedThreadKey(threadKey),
-    ),
+    Object.entries(persistedUiStateByThreadKey).flatMap(([threadKey, entry]) => {
+      if (!parseScopedThreadKey(threadKey)) return [];
+      const stripped = stripUniversalTerminal(entry);
+      return isDefaultThreadTerminalUiState(stripped) ? [] : [[threadKey, stripped]];
+    }),
   );
+  const suppressedTerminalIdsByThreadKey =
+    candidate.suppressedTerminalIdsByThreadKey &&
+    typeof candidate.suppressedTerminalIdsByThreadKey === "object"
+      ? Object.fromEntries(
+          Object.entries(candidate.suppressedTerminalIdsByThreadKey).flatMap(([threadKey, ids]) => {
+            if (!Array.isArray(ids)) return [];
+            const filtered =
+              candidate.universalTerminalOpen === true && !terminalUiStateByThreadKey[threadKey]
+                ? ids.filter((id) => id !== DEFAULT_THREAD_TERMINAL_ID)
+                : ids;
+            return filtered.length > 0 ? [[threadKey, filtered]] : [];
+          }),
+        )
+      : undefined;
 
-  return { terminalUiStateByThreadKey };
+  return {
+    terminalUiStateByThreadKey,
+    ...(suppressedTerminalIdsByThreadKey ? { suppressedTerminalIdsByThreadKey } : {}),
+    ...(typeof candidate.universalTerminalOpen === "boolean"
+      ? { universalTerminalOpen: candidate.universalTerminalOpen }
+      : {}),
+    ...(typeof candidate.universalTerminalHeight === "number" &&
+    Number.isFinite(candidate.universalTerminalHeight) &&
+    candidate.universalTerminalHeight > 0
+      ? { universalTerminalHeight: candidate.universalTerminalHeight }
+      : {}),
+  };
 }
 
 function createTerminalUiStateStorage() {
@@ -348,17 +378,6 @@ function setThreadTerminalOpen(state: ThreadTerminalUiState, open: boolean): Thr
   return { ...normalized, terminalOpen: open };
 }
 
-function setThreadTerminalHeight(
-  state: ThreadTerminalUiState,
-  height: number,
-): ThreadTerminalUiState {
-  const normalized = normalizeThreadTerminalUiState(state);
-  if (!Number.isFinite(height) || height <= 0 || normalized.terminalHeight === height) {
-    return normalized;
-  }
-  return { ...normalized, terminalHeight: height };
-}
-
 function splitThreadTerminal(
   state: ThreadTerminalUiState,
   terminalId: string,
@@ -480,6 +499,56 @@ function reconcileThreadTerminalSessionIds(
   return next;
 }
 
+const mergedTerminalCache = new WeakMap<
+  ThreadTerminalUiState,
+  { open: boolean; height: number; value: ThreadTerminalUiState }
+>();
+
+function applyUniversalTerminal(
+  entry: ThreadTerminalUiState,
+  terminalOpen: boolean,
+  terminalHeight: number,
+): ThreadTerminalUiState {
+  const needsDefault = terminalOpen && entry.terminalIds.length === 0;
+  if (
+    !needsDefault &&
+    entry.terminalOpen === terminalOpen &&
+    entry.terminalHeight === terminalHeight
+  ) {
+    return entry;
+  }
+  const hit = mergedTerminalCache.get(entry);
+  if (hit && hit.open === terminalOpen && hit.height === terminalHeight) {
+    return hit.value;
+  }
+  const value: ThreadTerminalUiState = needsDefault
+    ? setThreadTerminalOpen({ ...entry, terminalHeight }, true)
+    : { ...entry, terminalOpen, terminalHeight };
+  mergedTerminalCache.set(entry, { open: terminalOpen, height: terminalHeight, value });
+  return value;
+}
+
+function stripUniversalTerminal(entry: ThreadTerminalUiState): ThreadTerminalUiState {
+  const normalized = normalizeThreadTerminalUiState(entry);
+  if (!normalized.terminalOpen && normalized.terminalHeight === DEFAULT_THREAD_TERMINAL_HEIGHT) {
+    return normalized;
+  }
+  return {
+    ...normalized,
+    terminalOpen: false,
+    terminalHeight: DEFAULT_THREAD_TERMINAL_HEIGHT,
+  };
+}
+
+function samePerThreadTerminalState(a: ThreadTerminalUiState, b: ThreadTerminalUiState): boolean {
+  return (
+    a.activeTerminalId === b.activeTerminalId &&
+    a.activeTerminalGroupId === b.activeTerminalGroupId &&
+    arraysEqual(a.terminalIds, b.terminalIds) &&
+    terminalGroupsEqual(a.terminalGroups, b.terminalGroups)
+  );
+}
+
 export function selectThreadTerminalUiState(
   terminalUiStateByThreadKey: Record<string, ThreadTerminalUiState>,
   threadRef: ScopedThreadRef | null | undefined,
@@ -487,9 +556,11 @@ export function selectThreadTerminalUiState(
   if (!threadRef || threadRef.threadId.length === 0) {
     return getDefaultThreadTerminalUiState();
   }
-  return (
-    terminalUiStateByThreadKey[terminalThreadKey(threadRef)] ?? getDefaultThreadTerminalUiState()
-  );
+  const entry =
+    terminalUiStateByThreadKey[terminalThreadKey(threadRef)] ?? getDefaultThreadTerminalUiState();
+  const store = useTerminalUiStateStore.getState();
+  if (terminalUiStateByThreadKey !== store.terminalUiStateByThreadKey) return entry;
+  return applyUniversalTerminal(entry, store.universalTerminalOpen, store.universalTerminalHeight);
 }
 
 function updateTerminalUiStateByThreadKey(
@@ -502,9 +573,9 @@ function updateTerminalUiStateByThreadKey(
   }
 
   const threadKey = terminalThreadKey(threadRef);
-  const current = selectThreadTerminalUiState(terminalUiStateByThreadKey, threadRef);
-  const next = updater(current);
-  if (next === current) {
+  const current = terminalUiStateByThreadKey[threadKey] ?? getDefaultThreadTerminalUiState();
+  const next = stripUniversalTerminal(updater(current));
+  if (samePerThreadTerminalState(current, next)) {
     return terminalUiStateByThreadKey;
   }
 
@@ -584,7 +655,27 @@ function forgetObservedTerminalId(
   return { ...serverObservationsByThreadKey, [threadKey]: { ...observation, ids } };
 }
 
+function clearSuppressedTerminalAcrossThreads(
+  suppressedTerminalIdsByThreadKey: Record<string, string[]>,
+  terminalId: string,
+): Record<string, string[]> {
+  let changed = false;
+  const next: Record<string, string[]> = {};
+  for (const [key, ids] of Object.entries(suppressedTerminalIdsByThreadKey)) {
+    if (!ids.includes(terminalId)) {
+      next[key] = ids;
+      continue;
+    }
+    changed = true;
+    const remaining = ids.filter((id) => id !== terminalId);
+    if (remaining.length > 0) next[key] = remaining;
+  }
+  return changed ? next : suppressedTerminalIdsByThreadKey;
+}
+
 interface TerminalUiStateStoreState {
+  universalTerminalOpen: boolean;
+  universalTerminalHeight: number;
   serverObservationsByThreadKey: Record<string, TerminalServerObservation>;
   terminalUiStateByThreadKey: Record<string, ThreadTerminalUiState>;
   suppressedTerminalIdsByThreadKey: Record<string, string[]>;
@@ -639,18 +730,44 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
           };
         });
 
+      type UniversalTerminalFields = {
+        readonly terminalOpen?: boolean;
+        readonly terminalHeight?: number;
+      };
+
       const updateTerminal = (
         threadRef: ScopedThreadRef,
         updater: (state: ThreadTerminalUiState) => ThreadTerminalUiState,
         suppression?: { terminalId: string; suppressed: boolean },
+        universal?:
+          | UniversalTerminalFields
+          | ((nextThreadState: ThreadTerminalUiState) => UniversalTerminalFields | undefined),
       ) => {
         set((state) => {
-          const nextTerminalUiStateByThreadKey = updateTerminalUiStateByThreadKey(
-            state.terminalUiStateByThreadKey,
-            threadRef,
-            updater,
+          const threadKey = terminalThreadKey(threadRef);
+          const stored =
+            state.terminalUiStateByThreadKey[threadKey] ?? getDefaultThreadTerminalUiState();
+          const current = applyUniversalTerminal(
+            stored,
+            state.universalTerminalOpen,
+            state.universalTerminalHeight,
           );
-          const nextSuppressedTerminalIdsByThreadKey = suppression
+          const updatedThreadState = updater(current);
+          const nextTerminalUiStateByThreadKey =
+            threadRef.threadId.length === 0 || updatedThreadState === current
+              ? state.terminalUiStateByThreadKey
+              : updateTerminalUiStateByThreadKey(
+                  state.terminalUiStateByThreadKey,
+                  threadRef,
+                  () => updatedThreadState,
+                );
+          const universalFields =
+            typeof universal === "function" ? universal(updatedThreadState) : universal;
+          const nextUniversalTerminalOpen =
+            universalFields?.terminalOpen ?? state.universalTerminalOpen;
+          const nextUniversalTerminalHeight =
+            universalFields?.terminalHeight ?? state.universalTerminalHeight;
+          let nextSuppressedTerminalIdsByThreadKey = suppression
             ? updateSuppressedTerminalId(
                 state.suppressedTerminalIdsByThreadKey,
                 threadRef,
@@ -658,29 +775,36 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
                 suppression.suppressed,
               )
             : state.suppressedTerminalIdsByThreadKey;
+          if (!state.universalTerminalOpen && nextUniversalTerminalOpen) {
+            nextSuppressedTerminalIdsByThreadKey = clearSuppressedTerminalAcrossThreads(
+              nextSuppressedTerminalIdsByThreadKey,
+              DEFAULT_THREAD_TERMINAL_ID,
+            );
+          }
           // A listing from before this client placed the id is about an earlier terminal, so it
           // must not make reconcile close the new one.
           const nextServerObservationsByThreadKey =
             suppression &&
             !suppression.suppressed &&
-            !selectThreadTerminalUiState(
-              state.terminalUiStateByThreadKey,
-              threadRef,
-            ).terminalIds.includes(suppression.terminalId)
+            !stored.terminalIds.includes(suppression.terminalId)
               ? forgetObservedTerminalId(
                   state.serverObservationsByThreadKey,
-                  terminalThreadKey(threadRef),
+                  threadKey,
                   suppression.terminalId,
                 )
               : state.serverObservationsByThreadKey;
           if (
             nextTerminalUiStateByThreadKey === state.terminalUiStateByThreadKey &&
             nextSuppressedTerminalIdsByThreadKey === state.suppressedTerminalIdsByThreadKey &&
-            nextServerObservationsByThreadKey === state.serverObservationsByThreadKey
+            nextServerObservationsByThreadKey === state.serverObservationsByThreadKey &&
+            nextUniversalTerminalOpen === state.universalTerminalOpen &&
+            nextUniversalTerminalHeight === state.universalTerminalHeight
           ) {
             return state;
           }
           return {
+            universalTerminalOpen: nextUniversalTerminalOpen,
+            universalTerminalHeight: nextUniversalTerminalHeight,
             terminalUiStateByThreadKey: nextTerminalUiStateByThreadKey,
             suppressedTerminalIdsByThreadKey: nextSuppressedTerminalIdsByThreadKey,
             serverObservationsByThreadKey: nextServerObservationsByThreadKey,
@@ -689,88 +813,132 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
       };
 
       return {
+        universalTerminalOpen: false,
+        universalTerminalHeight: DEFAULT_THREAD_TERMINAL_HEIGHT,
         terminalUiStateByThreadKey: {},
         serverObservationsByThreadKey: {},
         suppressedTerminalIdsByThreadKey: {},
         setTerminalOpen: (threadRef, open) => {
-          const terminalState = selectThreadTerminalUiState(
-            get().terminalUiStateByThreadKey,
-            threadRef,
-          );
+          if (!open) {
+            set((state) =>
+              state.universalTerminalOpen ? { universalTerminalOpen: false } : state,
+            );
+            return;
+          }
+          const threadKey = terminalThreadKey(threadRef);
+          const stored =
+            get().terminalUiStateByThreadKey[threadKey] ?? getDefaultThreadTerminalUiState();
           updateTerminal(
             threadRef,
-            (state) => setThreadTerminalOpen(state, open),
-            open && terminalState.terminalIds.length === 0
+            (state) => setThreadTerminalOpen(state, true),
+            stored.terminalIds.length === 0
               ? { terminalId: DEFAULT_THREAD_TERMINAL_ID, suppressed: false }
               : undefined,
+            { terminalOpen: true },
           );
         },
-        setTerminalHeight: (threadRef, height) =>
-          updateTerminal(threadRef, (state) => setThreadTerminalHeight(state, height)),
-        splitTerminal: (threadRef, terminalId) =>
-          updateTerminal(threadRef, (state) => splitThreadTerminal(state, terminalId), {
-            terminalId,
-            suppressed: false,
-          }),
-        splitTerminalVertical: (threadRef, terminalId) =>
-          updateTerminal(threadRef, (state) => splitThreadTerminal(state, terminalId, "vertical"), {
-            terminalId,
-            suppressed: false,
-          }),
-        newTerminal: (threadRef, terminalId) =>
-          updateTerminal(threadRef, (state) => newThreadTerminal(state, terminalId), {
-            terminalId,
-            suppressed: false,
-          }),
-        ensureTerminal: (threadRef, terminalId, options) =>
+        setTerminalHeight: (_threadRef, height) => {
+          if (!Number.isFinite(height) || height <= 0) return;
+          set((state) =>
+            state.universalTerminalHeight === height ? state : { universalTerminalHeight: height },
+          );
+        },
+        splitTerminal: (threadRef, terminalId) => {
+          updateTerminal(
+            threadRef,
+            (state) => splitThreadTerminal(state, terminalId),
+            { terminalId, suppressed: false },
+            { terminalOpen: true },
+          );
+        },
+        splitTerminalVertical: (threadRef, terminalId) => {
+          updateTerminal(
+            threadRef,
+            (state) => splitThreadTerminal(state, terminalId, "vertical"),
+            { terminalId, suppressed: false },
+            { terminalOpen: true },
+          );
+        },
+        newTerminal: (threadRef, terminalId) => {
+          updateTerminal(
+            threadRef,
+            (state) => newThreadTerminal(state, terminalId),
+            { terminalId, suppressed: false },
+            { terminalOpen: true },
+          );
+        },
+        ensureTerminal: (threadRef, terminalId, options) => {
           updateTerminal(
             threadRef,
             (state) => {
-              let nextState = state;
-              if (!state.terminalIds.includes(terminalId)) {
-                nextState = newThreadTerminal(nextState, terminalId);
-              }
+              let nextState = state.terminalIds.includes(terminalId)
+                ? state
+                : newThreadTerminal(state, terminalId);
               if (options?.active === false) {
                 nextState = {
                   ...nextState,
                   activeTerminalId: state.activeTerminalId,
                   activeTerminalGroupId: state.activeTerminalGroupId,
                 };
-              }
-              if (options?.active ?? true) {
+              } else {
                 nextState = setThreadActiveTerminal(nextState, terminalId);
               }
-              if (options?.open) {
-                nextState = setThreadTerminalOpen(nextState, true);
-              }
+              if (options?.open) nextState = setThreadTerminalOpen(nextState, true);
               return normalizeThreadTerminalUiState(nextState);
             },
             { terminalId, suppressed: false },
-          ),
+            options?.open ? { terminalOpen: true } : undefined,
+          );
+        },
         setActiveTerminal: (threadRef, terminalId) =>
           updateTerminal(threadRef, (state) => setThreadActiveTerminal(state, terminalId)),
-        closeTerminal: (threadRef, terminalId) =>
-          updateTerminal(threadRef, (state) => closeThreadTerminal(state, terminalId), {
-            terminalId,
-            suppressed: true,
-          }),
+        closeTerminal: (threadRef, terminalId) => {
+          updateTerminal(
+            threadRef,
+            (state) => closeThreadTerminal(state, terminalId),
+            { terminalId, suppressed: true },
+            (nextThreadState) =>
+              nextThreadState.terminalOpen ? undefined : { terminalOpen: false },
+          );
+        },
         reconcileTerminalIds: (threadRef, serverIds, snapshotId) => {
           if (threadRef.threadId.length === 0) return;
           const threadKey = terminalThreadKey(threadRef);
           const state = get();
-          const previous = state.serverObservationsByThreadKey[threadKey];
-          const suppressedIds = new Set(state.suppressedTerminalIdsByThreadKey[threadKey]);
-          const terminalUiStateByThreadKey = updateTerminalUiStateByThreadKey(
-            state.terminalUiStateByThreadKey,
-            threadRef,
-            (terminalState) =>
-              reconcileThreadTerminalSessionIds(
-                terminalState,
-                serverIds.filter((id) => !suppressedIds.has(id)),
-                // A different manager can start empty before old sessions reattach.
-                previous?.snapshotId === snapshotId ? (previous?.ids ?? []) : [],
-              ),
+          const stored =
+            state.terminalUiStateByThreadKey[threadKey] ?? getDefaultThreadTerminalUiState();
+          const current = applyUniversalTerminal(
+            stored,
+            state.universalTerminalOpen,
+            state.universalTerminalHeight,
           );
+          const previous = state.serverObservationsByThreadKey[threadKey];
+          const suppressedTerminalIdsByThreadKey =
+            state.universalTerminalOpen && stored.terminalIds.length === 0
+              ? updateSuppressedTerminalId(
+                  state.suppressedTerminalIdsByThreadKey,
+                  threadRef,
+                  DEFAULT_THREAD_TERMINAL_ID,
+                  false,
+                )
+              : state.suppressedTerminalIdsByThreadKey;
+          const suppressedIds = new Set(suppressedTerminalIdsByThreadKey[threadKey]);
+          const reconciled = reconcileThreadTerminalSessionIds(
+            current,
+            serverIds.filter((id) => !suppressedIds.has(id)),
+            // A different manager can start empty before old sessions reattach.
+            previous?.snapshotId === snapshotId ? (previous?.ids ?? []) : [],
+          );
+          const terminalUiStateByThreadKey =
+            reconciled === current
+              ? state.terminalUiStateByThreadKey
+              : updateTerminalUiStateByThreadKey(
+                  state.terminalUiStateByThreadKey,
+                  threadRef,
+                  () => reconciled,
+                );
+          const universalTerminalOpen =
+            current.terminalOpen && !reconciled.terminalOpen ? false : state.universalTerminalOpen;
           // Metadata is ordered by activity, which does not change which terminals were seen.
           const observedIds = [...serverIds].sort();
           let serverObservationsByThreadKey = state.serverObservationsByThreadKey;
@@ -790,10 +958,17 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
             };
           }
           if (
+            universalTerminalOpen !== state.universalTerminalOpen ||
             terminalUiStateByThreadKey !== state.terminalUiStateByThreadKey ||
+            suppressedTerminalIdsByThreadKey !== state.suppressedTerminalIdsByThreadKey ||
             serverObservationsByThreadKey !== state.serverObservationsByThreadKey
           ) {
-            set({ terminalUiStateByThreadKey, serverObservationsByThreadKey });
+            set({
+              universalTerminalOpen,
+              terminalUiStateByThreadKey,
+              suppressedTerminalIdsByThreadKey,
+              serverObservationsByThreadKey,
+            });
           }
         },
         clearTerminalUiState: removeTerminalUiState,
@@ -834,6 +1009,8 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
       storage: createJSONStorage(createTerminalUiStateStorage),
       migrate: migratePersistedTerminalUiStateStoreState,
       partialize: (state) => ({
+        universalTerminalOpen: state.universalTerminalOpen,
+        universalTerminalHeight: state.universalTerminalHeight,
         terminalUiStateByThreadKey: state.terminalUiStateByThreadKey,
         serverObservationsByThreadKey: Object.fromEntries(
           Object.entries(state.serverObservationsByThreadKey).filter(
@@ -844,3 +1021,21 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
     },
   ),
 );
+
+const baseTerminalSetState = useTerminalUiStateStore.setState;
+useTerminalUiStateStore.setState = ((partial, replace) => {
+  if (!replace && partial && typeof partial === "object") {
+    const next: Partial<TerminalUiStateStoreState> = { ...partial };
+    if (
+      "terminalUiStateByThreadKey" in partial &&
+      partial.terminalUiStateByThreadKey !== undefined &&
+      Object.keys(partial.terminalUiStateByThreadKey).length === 0 &&
+      !("universalTerminalOpen" in partial)
+    ) {
+      next.universalTerminalOpen = false;
+      next.universalTerminalHeight = DEFAULT_THREAD_TERMINAL_HEIGHT;
+    }
+    return baseTerminalSetState(next);
+  }
+  return baseTerminalSetState(partial, replace as never);
+}) as typeof useTerminalUiStateStore.setState;

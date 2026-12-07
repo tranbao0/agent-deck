@@ -2,7 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
+  lazy,
+  Suspense,
   useEffect,
+  useLayoutEffect,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -42,6 +45,11 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
+import { useWorkspaceHomeMode } from "../dashboard/dashboardPreferences";
+
+const DashboardSidebar = lazy(() =>
+  import("../dashboard/DashboardSidebar").then((m) => ({ default: m.DashboardSidebar })),
+);
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -426,6 +434,8 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
+  const workspaceHomeMode = useWorkspaceHomeMode();
+  const isDashboardShell = showSidebar && workspaceHomeMode === "dashboard";
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
@@ -472,14 +482,35 @@ export function AppSidebarLayout({
     ...windowControlsInsetStyle,
   } as CSSProperties;
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the body dashboard-shell attribute with the active shell mode
+  useLayoutEffect(() => {
+    if (!isDashboardShell) {
+      delete document.body.dataset.dashboardShell;
+      return;
+    }
+    document.body.dataset.dashboardShell = "true";
+    return () => {
+      delete document.body.dataset.dashboardShell;
+    };
+  }, [isDashboardShell]);
+
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
         className="h-dvh! min-h-0!"
+        data-dashboard-shell={isDashboardShell ? "true" : undefined}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
+        {isDashboardShell ? (
+          <div
+            aria-hidden="true"
+            data-dashboard-backdrop="true"
+            data-workspace-area="conversation"
+            data-workspace-unavailable="true"
+          />
+        ) : null}
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
@@ -489,7 +520,7 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label={gt`Threads`}
+              aria-label={isDashboardShell ? gt`Projects` : gt`Threads`}
               resizable={{
                 collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,
@@ -502,7 +533,13 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              {isDashboardShell ? (
+                <Suspense fallback={null}>
+                  <DashboardSidebar />
+                </Suspense>
+              ) : (
+                <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              )}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>

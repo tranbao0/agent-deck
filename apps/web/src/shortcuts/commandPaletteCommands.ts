@@ -15,6 +15,17 @@ import { m } from "../i18n/messages";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { type CommandHandler, type CommandScopeOptions, registerCommands } from "./dispatcher";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import {
+  getDashboardBoardCollapsed,
+  getDashboardPreviewTarget,
+  getDashboardSelectedProjectKey,
+  getLastOpenedThreadForProject,
+  getWorkspaceHomeMode,
+  isDashboardHomeShowing,
+  setDashboardBoardCollapsed,
+  setDashboardPreviewThreadId,
+  setWorkspaceHomeMode,
+} from "../dashboard/dashboardPreferences";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 
 function consume(event: KeyboardEvent): void {
@@ -114,6 +125,26 @@ export function installCommandPaletteCommands(
         if (event.repeat) return;
         dispatchCommandPalette({ _tag: "SetOpen", open: false });
         void router.navigate({ to: "/usage" });
+      },
+      "dashboard.toggle": (event) => {
+        consume(event);
+        dispatchCommandPalette({ _tag: "SetOpen", open: false });
+        if (!isDashboardHomeShowing(router)) {
+          if (getWorkspaceHomeMode() !== "dashboard") {
+            setWorkspaceHomeMode("dashboard");
+          }
+          void router.navigate({ to: "/" });
+          return;
+        }
+        if (getDashboardPreviewTarget() !== null) {
+          setDashboardBoardCollapsed(!getDashboardBoardCollapsed());
+          return;
+        }
+        const lastId = getLastOpenedThreadForProject(getDashboardSelectedProjectKey());
+        if (lastId) {
+          setDashboardPreviewThreadId(lastId);
+          setDashboardBoardCollapsed(true);
+        }
       },
       "commandPalette.toggle": toggleOverlay("commandPalette.toggle"),
       "filePicker.toggle": toggleOverlay("filePicker.toggle"),

@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   childThreadInputs: [] as EnvironmentThreadShell[],
   switchRef: (async () => undefined) as (input: unknown) => Promise<unknown>,
   threadActions: {} as Record<string, unknown>,
+  settleThread: vi.fn(async () => ({ _tag: "Success", value: undefined })),
 }));
 
 vi.mock(import("../../state/session"), async (importOriginal) => ({
@@ -24,12 +25,16 @@ vi.mock(import("../../state/use-atom-command"), async (importOriginal) => ({
 
 vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) => ({
   ...(await importOriginal()),
+  threadTriagePermitted: () => true,
   useOrchestrationCommand: (() => (input: unknown) => state.switchRef(input)) as never,
 }));
 
 vi.mock(import("../../hooks/useThreadActions"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useThreadActions: (() => state.threadActions) as never,
+  useThreadActions: (() => ({
+    settleThread: state.settleThread,
+    ...state.threadActions,
+  })) as never,
   useAcknowledgeThreadWoke: (() => () => undefined) as never,
 }));
 
@@ -47,6 +52,7 @@ function setup() {
   state.childThreadInputs = [];
   state.switchRef = async () => undefined;
   state.threadActions = {};
+  state.settleThread.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
 }
 
 function threadInput(threadId: string, branch: string) {
@@ -322,3 +328,81 @@ it.each([{ switchThread: false, resets: 1 }])(
     expect(resetLocalDispatch).toHaveBeenCalledTimes(resets);
   },
 );
+
+it("ignores thread.settle shortcut while typing in an editable target and runs it outside editable fields", async () => {
+  setup();
+  const thread = threadInput("thread:settle-guard", "main");
+  const results: Array<boolean | void> = [];
+
+  function SettleShortcutHarness() {
+    const lifecycle = useThreadLifecycle({
+      ...thread,
+      environmentId,
+      currentRouteThreadKeyRef: { current: thread.routeThreadKey },
+      canOperateThread: true,
+      clientSettingsHydrated: true,
+      activeThreadShell: {
+        id: thread.activeThreadId,
+        environmentId,
+        settledOverride: null,
+        pinnedAt: null,
+      } as unknown as EnvironmentThreadShell,
+      limitRecoveryHoldsSnooze: false,
+      activeLatestRun: null as never,
+      activeProjectCwd: "/repo",
+      serverConfig: {} as never,
+      runtimeMode: "full-access" as never,
+      isWorking: false,
+      runIsLive: false,
+      pendingBackgroundTasks: [],
+      turnItems: [],
+      activePendingApproval: null as never,
+      activePendingUserInput: null as never,
+      gitStatusQuery: { refresh: () => undefined },
+      nowMinute: "",
+      composerRef: { current: null } as never,
+      composerDraftTarget: { kind: "thread", ref: thread.activeThreadRef } as never,
+      sendInFlightRef: { current: false },
+      setOptimisticUserMessages: () => undefined,
+      setThreadError: () => undefined,
+      clearUsageLimitsFor: () => undefined,
+      beginLocalDispatch: () => undefined,
+      resetLocalDispatch: () => undefined,
+      scrollToEnd: () => undefined,
+      persistThreadSettingsForNextTurn: async () =>
+        ({ _tag: "Success", value: undefined }) as never,
+    });
+    const onSettleShortcut = lifecycle.shortcuts["thread.settle"] as
+      | ((ctx: { event: KeyboardEvent }) => boolean | void)
+      | undefined;
+    return (
+      <div
+        onKeyDown={(e) => {
+          results.push(onSettleShortcut?.({ event: e.nativeEvent }));
+        }}
+      >
+        <textarea data-testid="editor-textarea" />
+        <div contentEditable="true" suppressContentEditableWarning data-testid="editor-ce" />
+        <button type="button" data-testid="plain-btn">
+          Plain
+        </button>
+      </div>
+    );
+  }
+
+  await using screen = await render(<SettleShortcutHarness />);
+  const fireKeyDown = (target: Element) => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "s", ctrlKey: true, shiftKey: true, bubbles: true }),
+    );
+  };
+
+  fireKeyDown(screen.getByTestId("editor-textarea").element());
+  fireKeyDown(screen.getByTestId("editor-ce").element());
+  expect(results).toEqual([false, false]);
+  expect(state.settleThread).not.toHaveBeenCalled();
+
+  fireKeyDown(screen.getByTestId("plain-btn").element());
+  expect(results).toEqual([false, false, undefined]);
+  expect(state.settleThread).toHaveBeenCalledExactlyOnceWith(thread.activeThreadRef);
+});

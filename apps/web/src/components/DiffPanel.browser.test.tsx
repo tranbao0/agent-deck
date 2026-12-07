@@ -508,3 +508,24 @@ it("selects the first matching base ref on Enter after searching", async () => {
     expect(useDiffPanelStore.getState().branchBaseRefByThreadKey[key]).toBe("origin/orphan");
   });
 });
+
+it("resolves a server thread from composerDraftTarget when no thread route param is active", async () => {
+  using context = setup(null);
+  state.threadRef = null;
+  state.previews.set("main", Atom.make(AsyncResult.success(preview())));
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel
+        mode="embedded"
+        composerDraftTarget={context.threadRef}
+        workspaceMutationId={null}
+        visible
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByText("No net changes in this selection.")).toBeVisible();
+  await expect
+    .element(screen.getByText("Select a thread to inspect turn diffs."))
+    .not.toBeInTheDocument();
+});

@@ -430,7 +430,13 @@ export function startWorkspaceFocus(router: AnyRouter): () => void {
       if (previous.userActionRevisionByThreadKey[threadKey] === revision) continue;
       const next = state.byThreadKey[threadKey];
       const before = previous.byThreadKey[threadKey];
-      if (next?.isOpen && (!before?.isOpen || next.activeSurfaceId !== before.activeSurfaceId))
+      const sentinel =
+        threadKey.endsWith(":pull-requests-panel") ||
+        threadKey.endsWith(":issues-panel") ||
+        threadKey.endsWith(":workflows-panel");
+      const nextOpen = sentinel ? Boolean(next?.isOpen) : state.universalRightPanelOpen;
+      const beforeOpen = sentinel ? Boolean(before?.isOpen) : previous.universalRightPanelOpen;
+      if (nextOpen && (!beforeOpen || next?.activeSurfaceId !== before?.activeSurfaceId))
         requestWorkspaceFocus({ area: "panel" });
     }
   });

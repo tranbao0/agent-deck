@@ -55,6 +55,7 @@ import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { titleRegenerationToast } from "../threadTitleRegenerationToast";
+import { isEditableFocused } from "../../lib/editableFocus";
 import { newMessageId } from "~/lib/utils";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../../composerDraftStore";
@@ -108,6 +109,8 @@ interface ThreadLifecycleInput {
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly activeThreadId: ThreadId | null;
   readonly activeThreadRef: ScopedThreadRef | null;
+  // Defaults to true; false in an embedded preview without a right panel.
+  readonly hasRightPanel?: boolean;
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
   readonly threadDetailRef: ScopedThreadRef | null;
   readonly activeThreadKey: string | null;
@@ -517,7 +520,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     ) {
       openSideThread({
         threadRef,
-        panelRef: activeThreadRef,
+        panelRef: input.hasRightPanel === false ? null : activeThreadRef,
         intent: intent ?? "primary",
         navigate: (ref) =>
           void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),
@@ -714,6 +717,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const shortcuts = {
     "thread.settle": ({ event }) => {
       if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return false;
+      if (isEditableFocused(event.target)) return false;
       if (!threadTriagePermitted(environmentId)) return false;
       // A held key would toggle back on every repeat; act on the first press only.
       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;

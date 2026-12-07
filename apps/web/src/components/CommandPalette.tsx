@@ -1,6 +1,14 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
+import {
+  getDashboardPreviewThreadId,
+  getLastOpenedThreadForProject,
+  getWorkspaceHomeMode,
+  setDashboardPreviewThreadId,
+  setDashboardSelectedProjectKey,
+  setWorkspaceHomeMode,
+} from "../dashboard/dashboardPreferences";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -73,6 +81,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  LayoutGridIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -979,6 +988,19 @@ function OpenCommandPaletteDialog(props: {
           project.id,
           clientSettings.sidebarThreadSortOrder,
         );
+    if (getWorkspaceHomeMode() === "dashboard") {
+      const targetProjectKey = group?.projectKey ?? `${project.environmentId}:${project.id}`;
+      setDashboardSelectedProjectKey(targetProjectKey);
+      if (getDashboardPreviewThreadId() !== null) {
+        const lastOpened = getLastOpenedThreadForProject(targetProjectKey);
+        const fallbackPreview = latestThread
+          ? scopedThreadKey(scopeThreadRef(latestThread.environmentId, latestThread.id))
+          : null;
+        setDashboardPreviewThreadId(lastOpened ?? fallbackPreview);
+      }
+      await navigate({ to: "/" });
+      return;
+    }
     if (latestThread) {
       await navigate({
         to: "/$environmentId/$threadId",
@@ -1893,6 +1915,37 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:dashboard",
+    searchTerms: ["dashboard", "overview", "grid", "cards", "projects", "needs reply"],
+    title: gt`Open dashboard`,
+    icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "dashboard.toggle",
+    run: async () => {
+      setWorkspaceHomeMode("dashboard");
+      await navigate({ to: "/" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:workspace-home-mode",
+    searchTerms: ["classic", "dashboard", "sidebar", "layout", "switch", "default"],
+    title:
+      getWorkspaceHomeMode() === "dashboard"
+        ? gt`Switch to classic T3 view`
+        : gt`Switch to Dashboard view`,
+    icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      const next = getWorkspaceHomeMode() === "dashboard" ? "classic" : "dashboard";
+      setWorkspaceHomeMode(next);
+      if (next === "dashboard" || pathname === "/dashboard") {
+        await navigate({ to: "/" });
+      }
+    },
+  });
 
   actionItems.push({
     kind: "action",

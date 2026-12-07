@@ -15,8 +15,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, LayoutGridIcon, XIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -28,6 +29,7 @@ import {
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -49,12 +51,19 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
+import type { DraftId } from "../../composerDraftStore";
+import {
+  setDashboardPreviewDraftId,
+  setDashboardPreviewThreadId,
+  useWorkspaceHomeMode,
+} from "../../dashboard/dashboardPreferences";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
+  draftId?: DraftId | null | undefined;
   activeThreadTitle: string;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
@@ -65,6 +74,8 @@ interface ChatHeaderProps {
   onNewThreadInProject: () => void;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  hideBoardButton?: boolean | undefined;
+  onClosePreview?: (() => void) | undefined;
 }
 
 function resolveRenameCommit(input: {
@@ -80,6 +91,7 @@ function resolveRenameCommit(input: {
 export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
+  draftId,
   activeThreadTitle,
   activeThreadLinkOrigin,
   isServerThread,
@@ -90,8 +102,12 @@ export const ChatHeader = memo(function ChatHeader({
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
+  hideBoardButton = false,
+  onClosePreview,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const navigate = useNavigate();
+  const workspaceHomeMode = useWorkspaceHomeMode();
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const activeProjectName = activeProject
@@ -428,6 +444,50 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {onClosePreview ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="[-webkit-app-region:no-drag] shrink-0"
+              aria-label={gt`Close thread view`}
+              onClick={onClosePreview}
+            >
+              <XIcon className="size-3.5" />
+            </Button>
+          }
+          label={gt`Close thread view (Esc)`}
+          side="bottom"
+        />
+      ) : null}
+      {workspaceHomeMode === "dashboard" && !hideBoardButton ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="xs"
+              className="[-webkit-app-region:no-drag] shrink-0"
+              aria-label={gt`Back to board`}
+              onClick={() => {
+                if (isServerThread) {
+                  setDashboardPreviewThreadId(`${activeThreadEnvironmentId}:${activeThreadId}`);
+                } else if (draftId) {
+                  setDashboardPreviewDraftId(draftId);
+                }
+                void navigate({ to: "/" });
+              }}
+            >
+              <LayoutGridIcon className="size-3.5" />
+              <span>
+                <T>Board</T>
+              </span>
+            </Button>
+          }
+          label={gt`Back to board`}
+          side="bottom"
+        />
+      ) : null}
     </div>
   );
 });

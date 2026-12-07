@@ -1,4 +1,8 @@
-import { observeResize } from "./observeResize";
+import {
+  isInteractiveResizeActive,
+  observeResize,
+  subscribeInteractiveResizeEnd,
+} from "./observeResize";
 
 function nodeEdgeRect(node: Node, scroller: HTMLElement, atEnd: boolean): DOMRect | null {
   if (node instanceof Element) return node !== scroller ? node.getBoundingClientRect() : null;
@@ -97,17 +101,31 @@ export function preserveReadingPosition(
     const delta = rect.top - scroller.getBoundingClientRect().top - anchor.top;
     if (Math.abs(delta) > 0.5) scroller.scrollTop += delta;
   };
-  const stop = observeResize(scroller, () => {
-    const nextWidth = scroller.clientWidth;
-    if (width === null) width = nextWidth;
-    if (nextWidth === width) {
-      capture();
-      return;
-    }
-    width = nextWidth;
+  const stop = observeResize(
+    scroller,
+    () => {
+      const nextWidth = scroller.clientWidth;
+      if (width === null) width = nextWidth;
+      if (nextWidth === width) {
+        if (!isInteractiveResizeActive()) capture();
+        return;
+      }
+      width = nextWidth;
+      restore();
+      if (isInteractiveResizeActive()) return;
+      if (frame !== null) cancelAnimationFrame(frame);
+      // Virtualized rows can finish measuring in the next frame. Keep the same text anchor then.
+      frame = requestAnimationFrame(() => {
+        restore();
+        frame = null;
+        capture();
+      });
+    },
+    { priority: "essential" },
+  );
+  const stopDragEnd = subscribeInteractiveResizeEnd(() => {
     restore();
     if (frame !== null) cancelAnimationFrame(frame);
-    // Virtualized rows can finish measuring in the next frame. Keep the same text anchor then.
     frame = requestAnimationFrame(() => {
       restore();
       frame = null;
@@ -134,6 +152,7 @@ export function preserveReadingPosition(
   scroller.addEventListener("touchmove", interrupt, { passive: true });
   return () => {
     stop();
+    stopDragEnd();
     if (frame !== null) cancelAnimationFrame(frame);
     scroller.removeEventListener("scroll", capture);
     scroller.removeEventListener("input", capture);

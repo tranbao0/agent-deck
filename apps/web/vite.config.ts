@@ -119,6 +119,9 @@ const browserTestProject = {
   optimizeDeps: {
     include: [
       "vite-plus/test/browser",
+      "monaco-editor/editor",
+      "monaco-editor/features/register.all",
+      "monaco-editor/languages/definitions/register.all",
       "@base-ui/react/autocomplete",
       "@effect/vitest",
       "@pierre/diffs/ssr",
@@ -151,9 +154,12 @@ const browserTestProject = {
   test: {
     name: "browser",
     include: ["src/**/*.browser.test.{ts,tsx}"],
-    hookTimeout: 15_000,
-    testTimeout: 15_000,
-    setupFiles: ["./test/browserSetup.ts"],
+    hookTimeout: 30_000,
+    testTimeout: 30_000,
+    // Vite transforms and Chromium saturate above 4 contexts; groupOrder isolates maxWorkers.
+    maxWorkers: 4,
+    sequence: { groupOrder: 1 },
+    setupFiles: ["./test/browserSetup.ts", "./test/appStateReset.ts"],
     api: { port: browserTestApiPort, strictPort: false },
     browser: {
       enabled: true,
@@ -214,11 +220,10 @@ function resolveDevProxyTarget(
   }
 }
 
-const devProxyTarget = resolveDevProxyTarget(
-  process.env.T3CODE_PORT,
-  process.env.T3CODE_HOST,
-  configuredWsUrl,
-);
+// Never proxy Vitest browser runs to a host T3CODE_PORT inherited from a live server shell.
+const devProxyTarget = process.env.VITEST
+  ? undefined
+  : resolveDevProxyTarget(process.env.T3CODE_PORT, process.env.T3CODE_HOST, configuredWsUrl);
 
 // Brotli quality 5 encodes in hundreds of ms; default quality 11 would replace transfer stalls with encode stalls.
 function devCompressionPlugin(): Plugin {
@@ -445,6 +450,9 @@ export default defineConfig(({ command, mode }) => {
         "@pierre/diffs/edit",
         "@pierre/diffs/react",
         "@pierre/diffs/worker/worker.js",
+        "monaco-editor/editor",
+        "monaco-editor/features/register.all",
+        "monaco-editor/languages/definitions/register.all",
         "@t3tools/client-runtime > @zip.js/zip.js/index-native.cjs",
         "effect/Array",
         "effect/Order",

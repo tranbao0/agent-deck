@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -6,11 +6,13 @@ import { useClosedViewStore } from "./closedViewStore";
 import {
   hostRightPanel,
   migratePersistedRightPanelState,
+  PULL_REQUESTS_PANEL_REF,
   pullRequestSurface,
   pullRequestSurfaceId,
   withPullRequestUrlHost,
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
+  selectThreadPanelOpen,
   selectThreadRightPanelState,
   useRightPanelStore,
 } from "./rightPanelStore";
@@ -21,6 +23,9 @@ const refB = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-B"))
 beforeEach(() => {
   useClosedViewStore.setState({ entries: [] });
   useRightPanelStore.setState({
+    universalRightPanelOpen: false,
+    universalRightPanelMaximized: false,
+    universalInlineThreadPanelOpen: true,
     byThreadKey: {},
     threadPanelVisibilityByThreadKey: {},
     terminalObservationsByThreadKey: {},
@@ -279,6 +284,39 @@ describe("rightPanelStore", () => {
 
     expect(store.openProactive(refA, completedDiff, revision)).toBe(true);
     expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("diff");
+  });
+
+  it("keeps panel open, maximized, and inline thread details universal across threads without counting maximize as a manual choice", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "preview");
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).isOpen,
+    ).toBe(true);
+
+    const revision = store.getUserActionRevision(refA);
+    store.setMaximized(refA, true);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).maximized,
+    ).toBe(true);
+    store.setMaximized(refB, false);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).maximized,
+    ).toBeUndefined();
+    expect(store.getUserActionRevision(refA)).toBe(revision);
+
+    store.close(refB);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).isOpen,
+    ).toBe(false);
+
+    store.setThreadPanelOpen(refA, "inline", false);
+    expect(
+      selectThreadPanelOpen(
+        useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+        refB,
+        "inline",
+      ),
+    ).toBe(false);
   });
 
   it("keeps saved linked threads it can show and drops surfaces it cannot", () => {
@@ -680,5 +718,141 @@ describe("rightPanelStore", () => {
     store.moveSurfaces(refA, ["terminal:term-1", "diff"], "browser:tab-a");
     expect(surfaceIds()).toEqual(["terminal:term-1", "diff", "browser:tab-a", "browser:tab-b"]);
     expect(store.getUserActionRevision(refA)).toBe(revision);
+  });
+
+  it("drops unknown persisted surface kinds during storage migration on rehydrate", async () => {
+    const { storage, name, version } = useRightPanelStore.persist.getOptions();
+    await storage!.setItem(name!, {
+      state: {
+        universalRightPanelOpen: true,
+        universalRightPanelMaximized: false,
+        universalInlineThreadPanelOpen: true,
+        byThreadKey: {
+          [scopedThreadKey(refA)]: {
+            isOpen: true,
+            activeSurfaceId: "retired-panel",
+            surfaces: [
+              { id: "retired-panel", kind: "retired-panel" },
+              { id: "diff", kind: "diff" },
+            ],
+          },
+          [scopedThreadKey(refB)]: {
+            isOpen: true,
+            activeSurfaceId: "retired-only",
+            surfaces: [{ id: "retired-only", kind: "retired-only" }],
+          },
+        },
+        threadPanelVisibilityByThreadKey: {},
+      } as never,
+      version: version! - 1,
+    });
+
+    await useRightPanelStore.persist.rehydrate();
+    expect(useRightPanelStore.persist.hasHydrated()).toBe(true);
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      isOpen: true,
+      activeSurfaceId: "diff",
+      surfaces: [{ id: "diff", kind: "diff" }],
+    });
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB)).toEqual({
+      isOpen: true,
+      activeSurfaceId: null,
+      surfaces: [],
+    });
+  });
+
+  it("preserves universal layout state and per-thread surfaces without duplicating universal flags into every thread entry", async () => {
+    const refC = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-C"));
+    const store = useRightPanelStore.getState();
+
+    store.openPullRequest(PULL_REQUESTS_PANEL_REF, {
+      projectId: "project-a",
+      repository: "pingdotgg/t3code",
+      number: 7,
+    });
+    store.open(refA, "diff");
+    store.openFile(refB, "src/app.ts");
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refC).isOpen,
+    ).toBe(true);
+    expect(useRightPanelStore.getState().byThreadKey[scopedThreadKey(refC)]).toBeUndefined();
+
+    store.setMaximized(refA, true);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refC).maximized,
+    ).toBe(true);
+    store.setThreadPanelOpen(refA, "inline", false);
+    store.setThreadPanelOpen(refB, "popover", true);
+    expect(
+      selectThreadPanelOpen(
+        useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+        refC,
+        "inline",
+      ),
+    ).toBe(false);
+
+    const byThreadBeforeClose = useRightPanelStore.getState().byThreadKey;
+    store.close(refB);
+    expect(useRightPanelStore.getState().byThreadKey).toBe(byThreadBeforeClose);
+    expect(
+      selectThreadRightPanelState(
+        useRightPanelStore.getState().byThreadKey,
+        PULL_REQUESTS_PANEL_REF,
+      ).isOpen,
+    ).toBe(true);
+
+    store.setMaximized(refA, false);
+    store.open(refC, "files");
+    store.setThreadPanelOpen(refC, "inline", false);
+    store.close(refA);
+
+    await reloadRightPanelStore();
+    const reloaded = useRightPanelStore.getState();
+    expect(reloaded.universalRightPanelOpen).toBe(false);
+    expect(reloaded.universalRightPanelMaximized).toBe(false);
+    expect(reloaded.universalInlineThreadPanelOpen).toBe(false);
+    expect(reloaded.byThreadKey[scopedThreadKey(PULL_REQUESTS_PANEL_REF)]).toBeUndefined();
+    expect(selectThreadRightPanelState(reloaded.byThreadKey, refA)).toEqual({
+      isOpen: false,
+      activeSurfaceId: "diff",
+      surfaces: [{ id: "diff", kind: "diff" }],
+    });
+    expect(selectThreadPanelOpen(reloaded.threadPanelVisibilityByThreadKey, refC, "inline")).toBe(
+      false,
+    );
+  });
+
+  it("keeps byThreadKey identity unchanged and returns stable selector references across universal toggles", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "diff");
+    store.open(refB, "files");
+    store.openPullRequest(PULL_REQUESTS_PANEL_REF, {
+      projectId: "project-a",
+      repository: "pingdotgg/t3code",
+      number: 9,
+    });
+
+    const mapBefore = useRightPanelStore.getState().byThreadKey;
+    store.close(refA);
+    expect(useRightPanelStore.getState().byThreadKey).toBe(mapBefore);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).isOpen,
+    ).toBe(false);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).isOpen,
+    ).toBe(false);
+    expect(
+      selectThreadRightPanelState(
+        useRightPanelStore.getState().byThreadKey,
+        PULL_REQUESTS_PANEL_REF,
+      ).isOpen,
+    ).toBe(true);
+
+    store.show(refB);
+    expect(useRightPanelStore.getState().byThreadKey).toBe(mapBefore);
+    const snap1 = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    const snap2 = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(snap1).toBe(snap2);
+    expect(snap1.isOpen).toBe(true);
   });
 });

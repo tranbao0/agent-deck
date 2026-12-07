@@ -1032,13 +1032,15 @@ const openPanel = Effect.fn("clientMetrics.openPanel")(function* (
   yield* browserPromise(`open the ${name} panel`, async () => {
     await page.goto(`${seeded.origin}/${seeded.environmentId}/${seeded.threads[name]}`);
     await page.waitForSelector("[data-timeline-row-id]", { timeout: 60_000 });
-    await page
-      .getByRole("button", { name: /^Toggle right panel/ })
-      .first()
-      .click();
     const launcher = page.locator('[aria-label="Open a surface"] button', {
       hasText: new RegExp(`^${label}`),
     });
+    if (!(await launcher.first().isVisible())) {
+      await page
+        .getByRole("button", { name: /^Toggle right panel/ })
+        .first()
+        .click();
+    }
     await launcher.first().click({ timeout: 30_000 });
     if (name === "browser") {
       const address = page.getByRole("textbox", { name: "Search or enter URL" });
@@ -1234,6 +1236,11 @@ const measurePass = Effect.fn("clientMetrics.measurePass")(function* (options: M
     probeLog: [],
   };
   yield* browserPromise("pair", async () => {
+    await page.addInitScript(() => {
+      if (window.localStorage.getItem("t3code:workspace-home-mode:v1") === null) {
+        window.localStorage.setItem("t3code:workspace-home-mode:v1", "classic");
+      }
+    });
     await page.goto(seeded.pairingUrl);
     await page.waitForSelector("[data-sidebar-row]", { timeout: 90_000 });
   });

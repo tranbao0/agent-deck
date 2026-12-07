@@ -1,4 +1,5 @@
 import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
@@ -19,7 +20,15 @@ import {
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
+import {
+  ALL_PROJECTS_KEY,
+  getDashboardSelectedProjectKey,
+  isDashboardHomeShowing,
+} from "../dashboard/dashboardPreferences";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
@@ -83,16 +92,36 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         ? drafts.getDraftThread(target.threadRef)
         : drafts.getDraftSession(target.draftId)
       : null;
+    const projects = readProjects();
+    const groupingSettings = selectProjectGroupingSettings(getClientSettings());
+    let dashboardSelectedProjectRef = null;
+    if (isDashboardHomeShowing(router)) {
+      const selectedKey = getDashboardSelectedProjectKey();
+      if (selectedKey !== ALL_PROJECTS_KEY) {
+        const matched = projects.find(
+          (project) =>
+            project.archivedAt == null &&
+            deriveLogicalProjectKeyFromSettings(project, groupingSettings, {
+              groupScratchProjects: true,
+            }) === selectedKey,
+        );
+        if (matched) {
+          dashboardSelectedProjectRef = scopeProjectRef(matched.environmentId, matched.id);
+        }
+      }
+    }
     return {
       activeDraftThread,
       activeThread: activeThread ?? undefined,
-      defaultProjectRef: resolveDefaultProjectRef(
-        readProjects(),
-        useUiStateStore.getState().projectOrder,
-        lastUsedProjectKey,
-        appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
-        selectProjectGroupingSettings(getClientSettings()),
-      ),
+      defaultProjectRef:
+        dashboardSelectedProjectRef ??
+        resolveDefaultProjectRef(
+          projects,
+          useUiStateStore.getState().projectOrder,
+          lastUsedProjectKey,
+          appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
+          groupingSettings,
+        ),
       handleNewThread,
     };
   };

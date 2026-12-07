@@ -281,7 +281,12 @@ export default function DiffPanel({
   // The open commit menu keeps the list it opened with, so rows do not move under the pointer.
   const [openCommitMenu, setOpenCommitMenu] = useState<ReviewBranchCommitsResult | null>(null);
 
-  const routeThreadRef = useThreadRouteRef();
+  const urlRouteThreadRef = useThreadRouteRef();
+  const routeThreadRef =
+    urlRouteThreadRef ??
+    (typeof composerDraftTarget === "object" && composerDraftTarget !== null
+      ? composerDraftTarget
+      : null);
   const activeThreadId = routeThreadRef?.threadId ?? null;
   const serverThread = useQuietThreadShell(routeThreadRef);
   // A new thread has no server thread yet; its draft names the checkout to diff.

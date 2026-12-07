@@ -1,5 +1,7 @@
 import { type PointerEvent, useState } from "react";
 
+import { enterInteractiveResizeDrag } from "~/lib/observeResize";
+
 export interface ResizeBounds {
   readonly min: number;
   readonly max: number;
@@ -26,18 +28,23 @@ interface ActiveDrag<T extends HTMLElement> {
   pointerId: number;
   startX: number;
   pendingX: number;
+  lastFlushedX: number | null;
   width: number;
   moved: boolean;
   frame: number | null;
   onBlur: () => void;
+  exitInteractiveDrag: () => void;
 }
 
 function createResizeDrag<T extends HTMLElement>() {
   let drag: ActiveDrag<T> | null = null;
 
-  const flush = () => {
+  const flush = (force = false) => {
     const active = drag;
     if (!active) return;
+    const roundedX = Math.round(active.pendingX);
+    if (!force && roundedX === active.lastFlushedX) return;
+    active.lastFlushedX = roundedX;
     const delta = (active.pendingX - active.startX) * (active.session.edge === "left" ? -1 : 1);
     if (Math.abs(delta) > 2) active.moved = true;
     const rawWidth = active.session.width + delta;
@@ -59,6 +66,7 @@ function createResizeDrag<T extends HTMLElement>() {
     } catch {}
     document.body.style.removeProperty("cursor");
     document.body.style.removeProperty("user-select");
+    active.exitInteractiveDrag();
     active.session.cleanup?.(commit);
     if (commit) active.session.finish(active.width, active.moved);
   };
@@ -77,7 +85,7 @@ function createResizeDrag<T extends HTMLElement>() {
     refresh(bounds?: ResizeBounds) {
       if (!drag) return;
       if (bounds) drag.session.bounds = bounds;
-      flush();
+      flush(true);
     },
     begin(event: PointerEvent<T>, start: (event: PointerEvent<T>) => ResizeSession | null) {
       if (event.button !== 0 || drag) return;
@@ -93,16 +101,19 @@ function createResizeDrag<T extends HTMLElement>() {
       event.stopPropagation();
       const onBlur = () => finish(!session.cancelOnInterrupt);
       window.addEventListener("blur", onBlur);
+      const exitInteractiveDrag = enterInteractiveResizeDrag();
       drag = {
         session,
         target: event.currentTarget,
         pointerId: event.pointerId,
         startX: event.clientX,
         pendingX: event.clientX,
+        lastFlushedX: null,
         width: session.width,
         moved: false,
         frame: null,
         onBlur,
+        exitInteractiveDrag,
       };
       document.body.style.cursor = "col-resize";
       document.body.style.userSelect = "none";

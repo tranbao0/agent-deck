@@ -2799,3 +2799,89 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+body[data-dashboard-shell="true"] {
+  background-image: none;
+}
+
+[data-dashboard-shell="true"] {
+  position: relative;
+  isolation: isolate;
+
+  > [data-dashboard-backdrop="true"] {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    contain: strict;
+    isolation: isolate;
+    background: transparent var(--theme-background-image, none) center / cover no-repeat;
+  }
+
+  [data-slot="sidebar-container"],
+  [data-slot="sidebar-inset"] {
+    z-index: 1;
+  }
+
+  [data-slot="sidebar-inner"] {
+    background: color-mix(in srgb, var(--sidebar) var(--glass-opacity, 52%), transparent);
+    background-image: none;
+  }
+
+  [data-slot="sidebar-inset"] {
+    background: transparent;
+
+    > div.bg-background,
+    [data-workspace-area="conversation"] {
+      background: transparent !important;
+    }
+
+    [data-workspace-area="conversation"]::before,
+    [data-workspace-area="conversation"]::after {
+      display: none !important;
+    }
+
+    [data-chat-header] {
+      background: color-mix(in srgb, var(--background) 42%, transparent) !important;
+      border-bottom: 1px solid var(--contrast-sidebar-border, var(--contrast-border, var(--border)));
+    }
+
+    [data-chat-column]:not([data-side-chat-pane] *) {
+      background: color-mix(in srgb, var(--background) 46%, transparent) !important;
+    }
+  }
+}
+
+html[data-pane-resizing="true"] {
+  [data-slot="composer-shell"]::before,
+  [data-slot="composer-host"]::before,
+  [data-chat-composer-main-surface="true"],
+  [data-composer-banner-surface],
+  [data-composer-banner-surface]::before,
+  .surface-glass,
+  [data-chat-header] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  [data-workspace-area="conversation"] .messages-timeline-scroll,
+  [data-right-panel-surface-content] {
+    contain: strict;
+  }
+
+  [data-workspace-area="conversation"] .messages-timeline-scroll {
+    text-shadow: none !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+
+  [data-chat-column],
+  [data-dashboard-shell="true"] [data-slot="sidebar-inset"],
+  [data-preview-panel-mode="inline"] {
+    contain: layout style paint;
+  }
+
+  [data-chat-composer-stack="true"] {
+    contain: layout style;
+  }
+}
