@@ -139,6 +139,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --chat-content-max-width: 46rem;
   --html-preview-max-width: var(--chat-content-max-width);
   --thread-details-panel-width: 17.5rem;
+  --workspace-right-sheet-width: clamp(20rem, 42vw, 28rem);
+  --workspace-mobile-sidebar-width: calc(100vw - var(--spacing) * 3);
   /* The prompt on phones: iOS zooms into any input under 16px on focus. */
   --font-size-prompt-touch: max(var(--font-size-prompt, 1rem), 16px);
   /* Horizontal gutter shared by the page header and the chat column, clear of
@@ -149,6 +151,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   @variant sm {
     --workspace-gutter: 1.25rem;
+  }
+
+  @media (max-width: 760px) {
+    --workspace-right-sheet-width: min(88vw, 24rem);
   }
 
   @variant dark {
@@ -2800,12 +2806,13 @@ code {
   outline: none;
 }
 
+body[data-workspace-backdrop-host="true"],
 body[data-workspace-backdrop-shell="true"],
 body[data-dashboard-shell="true"] {
   background-image: none;
 }
 
-[data-workspace-backdrop-shell="true"] {
+[data-workspace-backdrop-host="true"] {
   position: relative;
   isolation: isolate;
 
@@ -2824,15 +2831,13 @@ body[data-dashboard-shell="true"] {
     z-index: 1;
   }
 
-  &[data-dashboard-shell="true"] [data-slot="sidebar-inner"] {
-    background: color-mix(in srgb, var(--sidebar) var(--glass-opacity, 52%), transparent);
-    background-image: none;
-  }
-
   [data-slot="sidebar-inset"] {
     background: transparent;
 
-    > div.bg-background,
+    > div.bg-background {
+      background: transparent;
+    }
+
     [data-workspace-area="conversation"] {
       background: transparent !important;
     }
@@ -2886,6 +2891,160 @@ body[data-dashboard-shell="true"] {
   }
 }
 
+/* Keep sidebar translucency low-specificity so backdrop tints and theme sheets can override it. */
+:where([data-workspace-backdrop-host="true"][data-dashboard-shell="true"])
+  [data-slot="sidebar-inner"] {
+  background: color-mix(in srgb, var(--sidebar) var(--glass-opacity, 52%), transparent);
+  background-image: none;
+}
+
+[data-workspace-backdrop-shell="true"] {
+  --workspace-surface-sidebar-tint: color-mix(in srgb, var(--sidebar) 54%, transparent);
+  --workspace-surface-sidebar-sheet-tint: color-mix(in srgb, var(--sidebar) 56%, transparent);
+  --workspace-surface-panel-tint: color-mix(in srgb, var(--background) 46%, transparent);
+  --workspace-surface-sheet-tint: color-mix(in srgb, var(--background) 52%, transparent);
+  --workspace-surface-header-tint: color-mix(
+    in srgb,
+    var(--toolbar-background, var(--background)) 42%,
+    transparent
+  );
+  --workspace-surface-terminal-tint: color-mix(
+    in srgb,
+    var(--terminal-background, var(--background)) 18%,
+    transparent
+  );
+
+  [data-slot="sheet-popup"]:has([data-preview-panel-mode="sheet"]) {
+    background: transparent;
+    background-image: none;
+  }
+
+  [data-slot="sidebar-inset"] [data-chat-header],
+  [data-slot="sidebar-inset"] [data-preview-panel-mode="inline"] [data-right-panel-tabbar],
+  [data-preview-panel-mode="sheet"] [data-right-panel-tabbar] {
+    background: var(--workspace-surface-header-tint) !important;
+    border-bottom: 1px solid var(--contrast-sidebar-border, var(--contrast-border, var(--border)));
+  }
+
+  [data-workspace-area="pull-requests"] {
+    background: var(--workspace-surface-panel-tint) !important;
+  }
+
+  [data-preview-panel-mode="sheet"] {
+    background: var(--workspace-surface-sheet-tint) !important;
+  }
+
+  [data-preview-panel-mode="inline"]
+    [data-right-panel-surface-content]
+    [data-preview-panel-mode="embedded"] {
+    background: transparent !important;
+  }
+
+  [data-preview-panel-mode="sheet"] [data-right-panel-surface-content] {
+    > .bg-background,
+    [data-preview-panel-mode="embedded"],
+    [data-side-chat-pane],
+    [data-side-chat-pane] .bg-background,
+    [data-surface-subheader],
+    [data-diff-panel-shell],
+    [data-diff-panel-surface],
+    [data-diff-file-tree],
+    [data-attachment-file-preview],
+    [data-file-browser-panel],
+    [data-file-explorer-pane],
+    .monaco-editor,
+    .monaco-editor-background,
+    .monaco-editor .margin {
+      background: transparent !important;
+    }
+  }
+
+  [data-thread-terminal-drawer][data-terminal-owner="drawer"] {
+    background: var(--workspace-surface-terminal-tint) !important;
+  }
+
+  [data-thread-terminal-drawer][data-terminal-owner="right-panel"],
+  [data-thread-terminal-drawer] [data-terminal-canvas-surface] {
+    background: transparent !important;
+  }
+}
+
+/* Clip the covered workspace region and scrim behind an open sheet so the sheet tints the root backdrop directly. */
+body[data-workspace-backdrop-shell="true"]:has(
+    [data-slot="sheet-popup"][data-open] [data-preview-panel-mode="sheet"]
+  )
+  [data-slot="sidebar-inset"] {
+  clip-path: inset(
+    0 calc(var(--workspace-right-sheet-width) - var(--desktop-window-right-resize-inset)) 0 0
+  );
+}
+
+.wco
+  body[data-workspace-backdrop-shell="true"]:has(
+    [data-slot="sheet-popup"][data-open] [data-preview-panel-mode="sheet"]
+  )
+  [data-slot="sidebar-inset"] {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% var(--workspace-topbar-height),
+    calc(100% - var(--workspace-right-sheet-width) + var(--desktop-window-right-resize-inset))
+      var(--workspace-topbar-height),
+    calc(100% - var(--workspace-right-sheet-width) + var(--desktop-window-right-resize-inset)) 100%,
+    0 100%
+  );
+}
+
+body[data-workspace-backdrop-shell="true"]:has([data-slot="sidebar"][data-mobile="true"][data-open])
+  [data-slot="sidebar-inset"] {
+  clip-path: inset(0 0 0 var(--workspace-mobile-sidebar-width));
+}
+
+body[data-workspace-backdrop-shell="true"]
+  [data-slot="sheet-backdrop"]:has(
+    ~ [data-slot="sheet-viewport"] [data-preview-panel-mode="sheet"]
+  ) {
+  background: color-mix(in srgb, var(--background) 28%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  clip-path: inset(0 var(--workspace-right-sheet-width) 0 0);
+}
+
+body[data-workspace-backdrop-shell="true"]
+  [data-slot="sheet-backdrop"]:has(
+    ~ [data-slot="sheet-viewport"] [data-slot="sidebar"][data-mobile="true"]
+  ) {
+  background: color-mix(in srgb, var(--background) 28%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  clip-path: inset(0 0 0 var(--workspace-mobile-sidebar-width));
+}
+
+:where([data-workspace-backdrop-shell="true"]) [data-slot="sidebar-inner"],
+:where([data-workspace-backdrop-shell="true"])
+  [data-slot="sidebar"]:not([data-collapsible-mode]):not([data-mobile="true"]) {
+  background: var(--workspace-surface-sidebar-tint);
+  background-image: none;
+}
+
+:where([data-workspace-backdrop-shell="true"]) [data-slot="sidebar"][data-mobile="true"] {
+  background: var(--workspace-surface-sidebar-sheet-tint);
+  background-image: none;
+}
+
+/* Theme CSS targeting [data-workspace-area="conversation"] paints only on the root backdrop. */
+body[data-workspace-backdrop-shell="true"]
+  [data-workspace-area="conversation"]:not([data-workspace-backdrop="true"]) {
+  background: transparent !important;
+}
+
+body[data-workspace-backdrop-shell="true"]
+  [data-workspace-area="conversation"]:not([data-workspace-backdrop="true"])::before,
+body[data-workspace-backdrop-shell="true"]
+  [data-workspace-area="conversation"]:not([data-workspace-backdrop="true"])::after {
+  display: none !important;
+}
+
 html[data-pane-resizing="true"] {
   [data-slot="composer-shell"]::before,
   [data-slot="composer-host"]::before,
@@ -2911,6 +3070,7 @@ html[data-pane-resizing="true"] {
 
   [data-chat-column],
   [data-dashboard-shell="true"] [data-slot="sidebar-inset"],
+  [data-workspace-backdrop-shell="true"] [data-slot="sidebar-inset"],
   [data-preview-panel-mode="inline"] {
     contain: layout style paint;
   }

@@ -6,6 +6,7 @@ import {
   Suspense,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -74,9 +75,44 @@ import {
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
+import { subscribeThemeCssChanges } from "../themeCss";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
+
+function hasPaintedBackground(style: CSSStyleDeclaration): boolean {
+  if (
+    style.backgroundImage.split(",").some((layer) => layer.trim() !== "" && layer.trim() !== "none")
+  ) {
+    return true;
+  }
+  const color = style.backgroundColor.trim().toLowerCase();
+  if (color === "" || color === "transparent") return false;
+  const slashAlpha = color.match(/\/\s*([\d.]+%?)\s*\)$/);
+  if (slashAlpha?.[1]) {
+    const raw = slashAlpha[1];
+    return (raw.endsWith("%") ? Number.parseFloat(raw) / 100 : Number.parseFloat(raw)) > 0;
+  }
+  const rgbaAlpha = color.match(/^rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)$/);
+  if (rgbaAlpha?.[1]) return Number.parseFloat(rgbaAlpha[1]) > 0;
+  return true;
+}
+
+function hasPaintedPseudo(element: Element, pseudo: "::before" | "::after"): boolean {
+  const style = getComputedStyle(element, pseudo);
+  if (style.content === "none" || style.display === "none" || style.visibility === "hidden") {
+    return false;
+  }
+  return hasPaintedBackground(style);
+}
+
+function isWorkspaceBackdropPainted(backdrop: Element): boolean {
+  return (
+    hasPaintedBackground(getComputedStyle(backdrop)) ||
+    hasPaintedPseudo(backdrop, "::before") ||
+    hasPaintedPseudo(backdrop, "::after")
+  );
+}
 
 function subscribeToViewportWidth(onChange: () => void): () => void {
   window.addEventListener("resize", onChange);
@@ -482,15 +518,46 @@ export function AppSidebarLayout({
     ...windowControlsInsetStyle,
   } as CSSProperties;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs body shell backdrop attributes with the active shell mode
+  const backdropRef = useRef<HTMLDivElement>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs backdrop shell attributes with computed backdrop paint and shell mode
   useLayoutEffect(() => {
-    document.body.dataset.workspaceBackdropShell = "true";
+    const backdrop = backdropRef.current;
+    const shellHost = backdrop?.parentElement ?? null;
+    const syncBackdropShell = () => {
+      const active = backdrop !== null && isWorkspaceBackdropPainted(backdrop);
+      if (active) {
+        if (shellHost) shellHost.dataset.workspaceBackdropShell = "true";
+        document.body.dataset.workspaceBackdropShell = "true";
+      } else {
+        if (shellHost) delete shellHost.dataset.workspaceBackdropShell;
+        delete document.body.dataset.workspaceBackdropShell;
+      }
+    };
+
+    document.body.dataset.workspaceBackdropHost = "true";
+    syncBackdropShell();
     if (isDashboardShell) {
       document.body.dataset.dashboardShell = "true";
     } else {
       delete document.body.dataset.dashboardShell;
     }
+
+    const observer = new MutationObserver(syncBackdropShell);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-theme-id"],
+    });
+    const unsubscribeThemeCss = subscribeThemeCssChanges(syncBackdropShell);
+    const reducedMotionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    reducedMotionQuery?.addEventListener("change", syncBackdropShell);
+
     return () => {
+      observer.disconnect();
+      unsubscribeThemeCss();
+      reducedMotionQuery?.removeEventListener("change", syncBackdropShell);
+      if (shellHost) delete shellHost.dataset.workspaceBackdropShell;
+      delete document.body.dataset.workspaceBackdropHost;
       delete document.body.dataset.workspaceBackdropShell;
       delete document.body.dataset.dashboardShell;
     };
@@ -502,11 +569,12 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-dashboard-shell={isDashboardShell ? "true" : undefined}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
-        data-workspace-backdrop-shell="true"
+        data-workspace-backdrop-host="true"
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
         <div
+          ref={backdropRef}
           aria-hidden="true"
           data-dashboard-backdrop="true"
           data-workspace-area="conversation"
