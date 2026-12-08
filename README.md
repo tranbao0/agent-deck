@@ -6,6 +6,8 @@
 
 <p align="center">An unofficial fork based on the <a href="https://github.com/pingdotgg/t3code">T3 Code</a> source code with a multi-thread dashboard, a needs-reply queue, and inline file editing.</p>
 
+https://github.com/user-attachments/assets/e77623f4-7783-49cb-97a6-be4915db1b4b
+
 > [!NOTE]
 > Agent Deck is an unofficial community fork based on the MIT-licensed [T3 Code](https://github.com/pingdotgg/t3code) source code (currently synced to `v0.1.14`).
 > It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
