@@ -91,7 +91,7 @@ export function HtmlRenderDialog(props: {
                 variant="overlay"
                 onClick={() => setZoom(1)}
               >
-                {Math.round(zoom * 100)}%
+                <span className="min-w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
               </Button>
               <Button
                 aria-label={gt`Zoom in`}

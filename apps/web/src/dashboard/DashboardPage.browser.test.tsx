@@ -889,4 +889,54 @@ describe("DashboardPage card actions", () => {
     await expect.element(reloadedSettledBtn).toHaveAttribute("aria-pressed", "true");
     await expect.element(reloaded.getByText("Settled thread")).toBeVisible();
   });
+
+  it("keeps the card size slider steady across default and restores focus on reset", async () => {
+    await page.viewport(1200, 720);
+    setupDashboardPage({ cardCount: 2 });
+    prefs.setDashboardPreviewThreadId(null);
+    prefs.setDashboardCardWidth(DEFAULT_DASHBOARD_CARD_WIDTH);
+
+    const container = document.createElement("div");
+    container.style.width = "1200px";
+    container.style.height = "720px";
+    await using screen = await render(<DashboardPage />, { container });
+
+    const sliderLocator = screen.getByRole("slider", { name: "Card size" });
+    await expect.element(sliderLocator).toBeVisible();
+    const slider = sliderLocator.element() as HTMLInputElement;
+    const resetLocator = screen.getByRole("button", { name: "Reset card size" });
+    const readBox = () => {
+      const r = slider.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width) };
+    };
+    const setSlider = (next: number) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        slider,
+        String(next),
+      );
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+      slider.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+
+    await expect.element(resetLocator).not.toBeInTheDocument();
+    const atDefault = readBox();
+
+    setSlider(DEFAULT_DASHBOARD_CARD_WIDTH - prefs.DASHBOARD_CARD_WIDTH_STEP);
+    await expect.element(resetLocator).toBeVisible();
+    expect(readBox()).toEqual(atDefault);
+
+    setSlider(DEFAULT_DASHBOARD_CARD_WIDTH);
+    await expect.element(resetLocator).not.toBeInTheDocument();
+    expect(readBox()).toEqual(atDefault);
+
+    setSlider(DEFAULT_DASHBOARD_CARD_WIDTH + prefs.DASHBOARD_CARD_WIDTH_STEP);
+    await expect.element(resetLocator).toBeVisible();
+    expect(readBox()).toEqual(atDefault);
+
+    await userEvent.click(resetLocator);
+    await expect.element(resetLocator).not.toBeInTheDocument();
+    expect(Number(slider.value)).toBe(DEFAULT_DASHBOARD_CARD_WIDTH);
+    expect(readBox()).toEqual(atDefault);
+    expect(document.activeElement).toBe(slider);
+  });
 });

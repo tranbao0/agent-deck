@@ -40,6 +40,7 @@ import {
   WorkspaceBreadcrumbText,
 } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { ActionSlot } from "../components/ui/action-slot";
 import { Button } from "../components/ui/button";
 import { Kbd } from "../components/ui/kbd";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
@@ -836,11 +837,14 @@ export function DashboardPage() {
           style={sliderStyle}
           onChange={(e) => prefs.setDashboardCardWidth(Number(e.target.value))}
         />
-        {cardWidth !== 240
-          ? tipBtn(gt`Reset card size`, RotateCcwIcon, "size-3", () =>
-              prefs.setDashboardCardWidth(240),
-            )
-          : null}
+        <ActionSlot size="icon-xs">
+          {cardWidth !== 240
+            ? tipBtn(gt`Reset card size`, RotateCcwIcon, "size-3", () => {
+                document.getElementById("t3-dashboard-card-size")?.focus({ preventScroll: true });
+                prefs.setDashboardCardWidth(240);
+              })
+            : null}
+        </ActionSlot>
       </div>
       {settledCount > 0 ? (
         <Button

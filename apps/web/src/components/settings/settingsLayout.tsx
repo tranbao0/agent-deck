@@ -15,6 +15,7 @@ import {
 } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { WorkspacePageContainer, type WorkspacePageWidth } from "../WorkspacePageContainer";
+import { ActionSlot } from "../ui/action-slot";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -407,6 +408,7 @@ export function SettingsRow({
     ),
   );
   const overridingProjects = isProjectScope ? [] : projectOverrides(context, scopedKeys);
+  const supportsReset = resetAction !== undefined || (isProjectScope && scopedKeys.length > 0);
   const renderedReset =
     unavailable ||
     deviceReadOnly ||
@@ -538,11 +540,7 @@ export function SettingsRow({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
             <h3 className="text-sm font-medium text-foreground">{title}</h3>
-            {renderedReset ? (
-              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
-                {renderedReset}
-              </span>
-            ) : null}
+            {supportsReset ? <ActionSlot size="icon-micro">{renderedReset}</ActionSlot> : null}
             {renderedInheritance ? (
               <span
                 className={cn(
