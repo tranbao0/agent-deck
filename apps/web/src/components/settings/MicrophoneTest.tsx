@@ -9,7 +9,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestMicrophone } from "../../speech/requestMicrophone";
 import workletUrl from "../../speech/pcmWorklet.ts?worker&url";
 import { VoiceWaveform } from "../chat/VoiceInputPill";
-import { cn } from "../../lib/utils";
+import { cn, settingsSliderStyle } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -286,7 +286,6 @@ function MicrophonePlayback({ src, duration }: { src: string; duration: number }
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [failed, setFailed] = useState(false);
-  const progress = duration > 0 ? Math.min(position / duration, 1) * 100 : 0;
 
   const togglePlayback = async () => {
     const player = audio.current;
@@ -336,16 +335,14 @@ function MicrophonePlayback({ src, duration }: { src: string; duration: number }
           max={duration}
           step={0.01}
           value={Math.min(position, duration)}
-          style={{
-            background: `linear-gradient(to right, var(--primary) ${progress}%, var(--muted) ${progress}%)`,
-          }}
+          style={settingsSliderStyle(position, 0, duration)}
           disabled={duration <= 0}
           onChange={(event) => {
             const next = Number(event.target.value);
             if (audio.current) audio.current.currentTime = next;
             setPosition(next);
           }}
-          className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-slider-thumb]:size-2.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-moz-range-thumb]:size-2.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-primary"
+          className="settings-slider min-w-0 flex-1 disabled:cursor-not-allowed disabled:opacity-50"
         />
       )}
       <span className="shrink-0 text-xs tabular-nums text-muted-foreground">

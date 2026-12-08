@@ -55,6 +55,7 @@ import { confirmPinnedThreadsSettle, useThreadActions } from "../hooks/useThread
 import { m } from "../i18n/messages";
 import { isEditableFocused } from "../lib/editableFocus";
 import { enterInteractiveResizeDrag } from "../lib/observeResize";
+import { settingsSliderStyle } from "../lib/utils";
 import { readLocalApi } from "../localApi";
 import { readThreadShell } from "../state/entities";
 import { DashboardChatPreview } from "./DashboardChatPreview";
@@ -673,9 +674,11 @@ export function DashboardPage() {
     "--dash-card-min-width": `${cardWidth}px`,
     "--dash-card-scale": String(Number((cardWidth / 240).toFixed(3))),
   } as CSSProperties;
-  const sliderStyle = {
-    "--settings-slider-progress": `${((cardWidth - 180) / 200) * 100}%`,
-  } as CSSProperties;
+  const sliderStyle = settingsSliderStyle(
+    cardWidth,
+    prefs.MIN_DASHBOARD_CARD_WIDTH,
+    prefs.MAX_DASHBOARD_CARD_WIDTH,
+  );
   const menuCard = menu?.cardId ? (renderedCards.find((c) => c.id === menu.cardId) ?? null) : null;
   const isMenuBatch = menuCard !== null && effSelectedIds.has(menuCard.id) && selCount > 1;
   const boardCls = `${styles.boardPanel} relative flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden ${!activePreview ? styles.boardPanelFull : collapsed ? styles.boardPanelCollapsed : styles.boardPanelSplit}`;
@@ -828,8 +831,8 @@ export function DashboardPage() {
         <input
           id="t3-dashboard-card-size"
           type="range"
-          min={180}
-          max={380}
+          min={prefs.MIN_DASHBOARD_CARD_WIDTH}
+          max={prefs.MAX_DASHBOARD_CARD_WIDTH}
           step={prefs.DASHBOARD_CARD_WIDTH_STEP}
           value={cardWidth}
           aria-label={gt`Card size`}

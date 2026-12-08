@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { type CxOptions, cx } from "class-variance-authority";
@@ -18,6 +19,12 @@ const twMerge = extendTailwindMerge({
 
 export function cn(...inputs: CxOptions) {
   return twMerge(cx(inputs));
+}
+
+export function settingsSliderStyle(value: number, min: number, max: number): CSSProperties {
+  const raw = max > min ? (value - min) / (max - min) : 0;
+  const ratio = Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0;
+  return { "--settings-slider-ratio": ratio } as CSSProperties;
 }
 
 export { isMacPlatform };
